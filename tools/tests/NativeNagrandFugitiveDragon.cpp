@@ -74,6 +74,8 @@ void LoadFugitiveDragon(bool loadTrail = false)
     }
     ApplyUpdate("LEGION_KHADGAR_TASK_UPDATE");
     ApplyUpdate("LEGION_KHADGAR_EYES_UPDATE");
+    if (std::getenv("LEGION_TALADOR_RITUAL_SPELL_UPDATE"))
+        ApplyUpdate("LEGION_TALADOR_RITUAL_SPELL_UPDATE");
 #ifndef KAIROZDORMU_BASELINE
     ApplyUpdate("LEGION_NAGRAND_FUGITIVE_UPDATE");
     auto bindings = WorldDatabase.Query("SELECT COUNT(*) FROM creature_template WHERE entry IN(84702,84708) AND ScriptName='npc_nagrand_kairozdormu_crossroads'");

@@ -33,7 +33,12 @@ inline bool CanMeet(Player const& player)
 
 inline bool FoundEveryClue(Player const& player)
 {
-    return std::ranges::all_of(ClueCredits, [&player](uint32 clue) { return player.GetQuestObjectiveData(DragonsTale, clue) != 0; });
+    return std::ranges::all_of(ClueCredits, [&player](uint32 clue) { return player.GetQuestObjectiveData(DragonsTale, clue) > 0; });
+}
+
+inline bool FoundKairozdormu(Player const& player)
+{
+    return player.GetQuestObjectiveData(DragonsTale, BodyCredit) > 0 && FoundEveryClue(player);
 }
 
 inline bool CanMeetInGlade(Player const& player)

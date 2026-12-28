@@ -3,6 +3,13 @@
 #include "NativeNagrandFugitiveDragon.cpp"
 #undef main
 
+struct LoadTrailObjectivesTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(LoadTrailObjectivesTag);
+};
+template struct FixtureAccess<LoadTrailObjectivesTag, &Player::_LoadQuestStatusObjectives>;
+
 namespace
 {
 constexpr uint32 Body = 86302, DiscoverySpell = 169363, Ogre = 86279, Bunny = 84725;
@@ -83,9 +90,9 @@ void CheckAmbush(LootPlayer& traveler, LootPlayer& observer, bool petFinisher)
     CheckCounters(observer, 0);
 }
 
-void FinishTrail(LootPlayer& traveler, LootPlayer& observer, size_t next, bool petFinisher)
+void FinishTrail(LootPlayer& traveler, LootPlayer& observer, bool petFinisher, bool legacyBaseline = false)
 {
-    for (size_t i = next; i < TrailPoints.size(); ++i)
+    for (size_t i = 0; i < TrailPoints.size(); ++i)
     {
         if (i == 2)
         {
@@ -107,6 +114,32 @@ void FinishTrail(LootPlayer& traveler, LootPlayer& observer, size_t next, bool p
 
     Require(traveler.GetQuestStatus(Trail::DragonsTale) == QUEST_STATUS_INCOMPLETE &&
         !traveler.GetQuestObjectiveData(Trail::DragonsTale, Trail::BodyCredit), "The fifth clue prematurely awarded discovery");
+
+    // Reproduce a legacy completed log with five persisted clues and no body objective.
+    traveler.CompleteQuest(Trail::DragonsTale);
+    auto const slot = traveler.FindQuestSlot(Trail::DragonsTale);
+    Require(slot < MAX_QUEST_LOG_SIZE && (traveler.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE),
+        "The fixture did not create an old complete log entry");
+    At(traveler, Trail::Glade);
+    auto* gladeKhadgar = FindActorAt(traveler, Trail::Khadgar, Trail::Glade);
+    Require(gladeKhadgar && !traveler.GetQuestObjectiveData(Trail::DragonsTale, Trail::BodyCredit),
+        "The legacy entry did not reach the private questgiver without discovery");
+    if (petFinisher || legacyBaseline)
+        (traveler.*Access(LoadTrailObjectivesTag{}))({});
+    if (!petFinisher || legacyBaseline)
+        Reward(traveler, *gladeKhadgar, Trail::DragonsTale);
+
+    if (legacyBaseline)
+    {
+        Require(traveler.GetQuestRewardStatus(Trail::DragonsTale), "The retained baseline did not reproduce a reward without discovery");
+        std::cout << "EXPECTED COUNTERFACTUAL the native objective load retained false completion and the Glade receiver rewarded it without discovery\n";
+        return;
+    }
+    Require(traveler.GetQuestStatus(Trail::DragonsTale) == QUEST_STATUS_INCOMPLETE &&
+        !(traveler.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE) && !traveler.GetQuestRewardStatus(Trail::DragonsTale) &&
+        !traveler.GetQuestObjectiveData(Trail::DragonsTale, Trail::BodyCredit), "The old trail status did not reopen without awarding progress");
+    CheckCounters(traveler, TrailPoints.size());
+
     At(observer, BodyPoint);
     At(traveler, BodyPoint);
     Require(traveler.GetCurrentAreaID() == 7377 && sSpellMgr->GetSpellInfo(DiscoverySpell)->CheckLocation(
@@ -138,6 +171,9 @@ void FinishTrail(LootPlayer& traveler, LootPlayer& observer, size_t next, bool p
         "The original discovery conversation did not publish in the accepted quest scope");
     sScriptMgr->OnUpdate(&traveler, 1000);
     Require(traveler.GetQuestObjectiveData(Trail::DragonsTale, Trail::BodyCredit) == 1, "Discovery was credited twice");
+    (traveler.*Access(LoadTrailObjectivesTag{}))({});
+    Require(traveler.GetQuestStatus(Trail::DragonsTale) == QUEST_STATUS_COMPLETE &&
+        (traveler.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE), "Loading objectives lost genuine trail completion");
     At(traveler, Trail::Glade);
     Reward(traveler, *khadgar, Trail::DragonsTale);
     Reward(traveler, *khadgar, Trail::DragonsTale);
@@ -223,9 +259,13 @@ void CheckDragonsTale()
     draenor.RemoveAllObjectsInRemoveList();
     TakeTrail(alliance);
     Require(alliance.GetQuestCancellationReceipt(Trail::DragonsTale) != receipt, "Reacceptance reused a canceled scope");
-    FinishTrail(alliance, observer, 0, false);
-    FinishTrail(horde, observer, 0, true);
+    bool const legacyBaseline = std::getenv("LEGION_NAGRAND_TRAIL_RECOVERY_BASELINE") != nullptr;
+    FinishTrail(alliance, observer, false, legacyBaseline);
+    if (legacyBaseline)
+        return;
+    FinishTrail(horde, observer, true);
     Require(!observer.GetQuestObjectiveData(Trail::DragonsTale, Trail::BodyCredit), "A nearby bystander received body credit");
+    std::cout << "PASS recovery at objective load and on native reward preserved the five clues and genuine completion\n";
     std::cout << "PASS both factions followed all five actual anomalies, passed the scoped ambush, found the original body and turned in\n";
 }
 }

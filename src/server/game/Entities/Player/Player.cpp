@@ -20874,6 +20874,13 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
     }
 
+    if (quest->GetQuestId() == KairozdormuTrail::DragonsTale && !KairozdormuTrail::FoundKairozdormu(*this))
+    {
+        if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(KairozdormuTrail::DragonsTale);
+        return false;
+    }
+
     if (quest->GetQuestId() == KhadgarTask::KirinTorQuest)
     {
         if (!GetQuestObjectiveData(KhadgarTask::KirinTorQuest, KhadgarTask::KirinTorCredit))
@@ -28153,6 +28160,10 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
     if (GetQuestStatus(KhadgarTask::ScryingQuest) == QUEST_STATUS_COMPLETE &&
         GetQuestObjectiveData(KhadgarTask::ScryingQuest, KhadgarTask::ScryingCredit) < 1)
         IncompleteQuest(KhadgarTask::ScryingQuest);
+
+    // Resume the trail at the first missing objective in older complete logs.
+    if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE && !KairozdormuTrail::FoundKairozdormu(*this))
+        IncompleteQuest(KairozdormuTrail::DragonsTale);
 
     // Collecting a Forge shipment saves its criterion with the payout. The
     // objective can reload from that criterion before the delayed quest
