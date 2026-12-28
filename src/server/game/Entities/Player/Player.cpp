@@ -63,6 +63,7 @@
 #include "CookingTheBooks.h"
 #include "DraenorRingBlessing.h"
 #include "DraenorRingInfusion.h"
+#include "DraenorDamageRings.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
@@ -6618,7 +6619,8 @@ void Player::_LoadSpellCooldowns(PreparedQueryResult result)
             if (db_time <= curTime)
                 continue;
 
-            AddSpellCooldown(spell_id, item_id, (double)db_time);
+            double const end = DraenorDamageRings::IsActivation(spell_id) ? getPreciseTime() + difftime(db_time, curTime) : double(db_time);
+            AddSpellCooldown(spell_id, item_id, end);
 
             TC_LOG_DEBUG("sql.sql", "Player (GUID: %u) spell %u, item %u cooldown loaded (%u secs).", GetGUIDLow(), spell_id, item_id, uint32(db_time-curTime));
         }
@@ -6634,6 +6636,7 @@ void Player::_SaveSpellCooldowns(CharacterDatabaseTransaction& trans)
 
     time_t curTime = GameTime::GetGameTime();
     time_t infTime = curTime + infinityCooldownDelayCheck;
+    double const steadyTime = getPreciseTime();
 
     bool first_round = true;
     std::ostringstream ss;
@@ -6641,9 +6644,14 @@ void Player::_SaveSpellCooldowns(CharacterDatabaseTransaction& trans)
     // remove outdated and save active
     for (SpellCooldowns::iterator itr = m_spellCooldowns.begin(); itr != m_spellCooldowns.end();)
     {
-        if (itr->second.end <= curTime)
+        // Ring cooldowns count down on the steady clock. Save their wall-clock deadline for offline time.
+        double end = itr->second.end;
+        if (DraenorDamageRings::IsActivation(itr->first))
+            end = double(curTime) + std::ceil(end - steadyTime);
+
+        if (end <= curTime)
             m_spellCooldowns.erase(itr++);
-        else if (itr->second.end <= infTime)                 // not save locked cooldowns, it will be reset or set at reload
+        else if (end <= infTime)                 // not save locked cooldowns, it will be reset or set at reload
         {
             if (first_round)
             {
@@ -6653,7 +6661,7 @@ void Player::_SaveSpellCooldowns(CharacterDatabaseTransaction& trans)
             // next new/changed record prefix
             else
                 ss << ',';
-            ss << '(' << GetGUIDLow() << ',' << itr->first << ',' << itr->second.itemid << ',' << uint64(itr->second.end) << ')';
+            ss << '(' << GetGUIDLow() << ',' << itr->first << ',' << itr->second.itemid << ',' << uint64(end) << ')';
             ++itr;
         }
         else

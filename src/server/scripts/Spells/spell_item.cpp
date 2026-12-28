@@ -26,8 +26,174 @@
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
 #include "PlayerDefines.h"
+#include "DraenorDamageRings.h"
+
+namespace
+{
+constexpr uint32 DraenorRingCooldown = 120000;
+
+bool HasDraenorDamageRingCooldown(Player& player)
+{
+    return std::any_of(DraenorDamageRings::Rings.begin(), DraenorDamageRings::Rings.end(),
+        [&player](auto const& ring) { return player.HasSpellCooldown(ring.Activate); });
+}
+
+class spell_item_draenor_damage_rings : public SpellScript
+{
+    PrepareSpellScript(spell_item_draenor_damage_rings);
+
+    SpellCastResult CheckCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item* item = GetCastItem();
+        if (!player || !item || item->GetOwnerGUID() != player->GetGUID() || !item->IsEquipped())
+            return SPELL_FAILED_EQUIPPED_ITEM;
+
+        auto const& rings = DraenorDamageRings::Rings;
+        if (std::none_of(rings.begin(), rings.end(), [this, item](auto const& ring) {
+            return ring.Item == item->GetEntry() && ring.Activate == GetSpellInfo()->Id;
+        }))
+            return SPELL_FAILED_EQUIPPED_ITEM;
+
+        return HasDraenorDamageRingCooldown(*player) ? SPELL_FAILED_NOT_READY : SPELL_CAST_OK;
+    }
+
+    void Empower(Player& player, Player& initiator)
+    {
+        if (!player.IsAlive() || HasDraenorDamageRingCooldown(player))
+            return;
+
+        for (auto slot : {EQUIPMENT_SLOT_FINGER1, EQUIPMENT_SLOT_FINGER2})
+        {
+            Item* item = player.GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!item || item->IsBroken())
+                continue;
+
+            for (auto const& ring : DraenorDamageRings::Rings)
+            {
+                if (item->GetEntry() != ring.Item)
+                    continue;
+
+                auto const* use = sSpellMgr->GetSpellInfo(ring.Activate);
+                // The native use amount is expressed in hundredths of one percent.
+                float const percent = player.getLevel() >= 110 ? 0.f : std::round(use->GetEffect(EFFECT_0)->CalcValue(&player, nullptr, &player, item)) / 100.f;
+                player.CastCustomSpell(&player, ring.Empower, &percent, &percent, nullptr, true, item, nullptr, initiator.GetGUID());
+                if (!player.GetAura(ring.Empower, initiator.GetGUID()))
+                    return;
+
+                WorldPackets::Spells::SpellCooldown cooldowns;
+                cooldowns.Caster = player.GetGUID();
+                double const end = getPreciseTime() + DraenorRingCooldown / double(IN_MILLISECONDS);
+                for (auto const& entry : DraenorDamageRings::Rings)
+                {
+                    player.AddSpellCooldown(entry.Activate, entry.Item, end);
+                    cooldowns.SpellCooldowns.emplace_back(entry.Activate, DraenorRingCooldown);
+                }
+                player.SendDirectMessage(cooldowns.Write());
+                return;
+            }
+        }
+    }
+
+    void EmpowerAlly(SpellEffIndex)
+    {
+        Player* initiator = GetCaster()->ToPlayer();
+        if (Unit* target = GetHitUnit())
+            if (Player* player = target->ToPlayer(); initiator && player && player != initiator && initiator->IsInRaidWith(player))
+                Empower(*player, *initiator);
+    }
+
+    void EmpowerCaster()
+    {
+        if (Player* player = GetCaster()->ToPlayer())
+            Empower(*player, *player);
+    }
+
+    bool Validate(SpellInfo const*) override
+    {
+        return std::all_of(DraenorDamageRings::Rings.begin(), DraenorDamageRings::Rings.end(), [](auto const& ring) {
+            auto const* use = sSpellMgr->GetSpellInfo(ring.Activate);
+            return use && use->GetEffect(EFFECT_0) && sSpellMgr->GetSpellInfo(ring.Empower) && sSpellMgr->GetSpellInfo(ring.Burst);
+        });
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_item_draenor_damage_rings::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_item_draenor_damage_rings::EmpowerAlly, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_item_draenor_damage_rings::EmpowerCaster);
+    }
+};
+
+class spell_item_draenor_damage_ring_power : public AuraScript
+{
+    PrepareAuraScript(spell_item_draenor_damage_ring_power);
+
+    void SetData(uint32 type, uint32 damage) override
+    {
+        if (type == DraenorDamageRings::RecordDamage)
+            _damage += damage;
+    }
+
+    void Burst(AuraEffect const* effect, AuraEffectHandleModes)
+    {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE || !_damage || effect->GetAmount() <= 0.f)
+            return;
+
+        Unit* initiator = GetCaster();
+        Unit* wearer = GetTarget();
+        if (!initiator || !initiator->IsAlive() || !wearer->IsAlive() || !wearer->IsInMap(initiator) || !wearer->InSamePhase(initiator))
+            return;
+
+        for (auto const& ring : DraenorDamageRings::Rings)
+            if (GetId() == ring.Empower)
+            {
+                float const limit = std::nextafter(float(std::numeric_limits<int32>::max()), 0.f);
+                float const damage = float(std::min(double(_damage) * effect->GetAmount() / 100.0, double(limit)));
+                wearer->CastCustomSpell(initiator, ring.Burst, &damage, nullptr, nullptr, true);
+                break;
+            }
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_item_draenor_damage_ring_power::Burst, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    uint64 _damage = 0;
+};
+
+class spell_item_draenor_damage_ring_burst : public SpellScript
+{
+    PrepareSpellScript(spell_item_draenor_damage_ring_burst);
+
+    void SelectTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target) {
+            auto const* unit = target->ToUnit();
+            return !unit || !unit->IsAlive() || unit->GetEntry() == DraenorDamageRings::PrismaticCrystal;
+        });
+        _targets = targets.size();
+    }
+
+    void SplitDamage()
+    {
+        if (_targets > 1)
+            SetHitDamage(GetHitDamage() / int32(_targets));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_item_draenor_damage_ring_burst::SelectTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnHit += SpellHitFn(spell_item_draenor_damage_ring_burst::SplitDamage);
+    }
+
+    size_t _targets = 0;
+};
+}
 
 // Generic script for handling item dummy effects which trigger another spell.
 class spell_item_trigger_spell : public SpellScriptLoader
@@ -4761,8 +4927,16 @@ void AddSC_gordal_smoke_grenade()
     RegisterSpellScript(spell_gordal_smoke_grenade_artillery);
 }
 
+void AddSC_draenor_damage_ring_spells()
+{
+    RegisterSpellScript(spell_item_draenor_damage_rings);
+    RegisterAuraScript(spell_item_draenor_damage_ring_power);
+    RegisterSpellScript(spell_item_draenor_damage_ring_burst);
+}
+
 void AddSC_item_spell_scripts()
 {
+    AddSC_draenor_damage_ring_spells();
     AddSC_gordal_smoke_grenade();
     // 23074 Arcanite Dragonling
     new spell_item_trigger_spell("spell_item_arcanite_dragonling", SPELL_ARCANITE_DRAGONLING);

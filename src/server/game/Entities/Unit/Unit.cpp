@@ -20,6 +20,7 @@
 #include "StormwindImposterHay.h"
 #include "UnGoroObservations.h"
 #include "DreadscarRitualLoot.h"
+#include "DraenorDamageRings.h"
 #include "ArboretumSerpent.h"
 #include "HealingAmount.h"
 #include "Anticheat.h"
@@ -1303,6 +1304,18 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
                 creature->LowerPlayerDamageReq(health < damage ? health : damage);
         }
     }
+
+    if (IsControlledByPlayer() && this != victim && damagetype != NODAMAGE && victim->GetEntry() != DraenorDamageRings::PrismaticCrystal)
+        if (Player* owner = GetCharmerOrOwnerPlayerOrPlayerItself(); owner && owner != victim)
+            for (auto const& ring : DraenorDamageRings::Rings)
+                if (Aura* aura = owner->GetAura(ring.Empower); aura && !aura->IsExpired())
+                {
+                    bool const isBurst = spellProto && std::any_of(DraenorDamageRings::Rings.begin(), DraenorDamageRings::Rings.end(),
+                        [spellProto](auto const& entry) { return entry.Burst == spellProto->Id; });
+                    if (!isBurst)
+                        aura->SetScriptData(DraenorDamageRings::RecordDamage, uint32(std::min<uint64>(health, damage)));
+                    break;
+                }
 
     if (health <= damage)
     {

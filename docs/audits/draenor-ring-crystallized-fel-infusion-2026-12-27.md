@@ -11,3 +11,5 @@ The final linker map resolves the upgrade validation and execution to the rebuil
 The ignored `build-extractors/bin/Release/fixed/2026-12-27-crystallized-fel/` archive contains 168 hash-verified files, including the resolved fixture diagnostics. Cleanup removed nine redundant build and rollback files totaling 490,105,083 bytes. All 19 preserved hashes matched, including canonical binaries and configurations, the two recent rollback pairs, and the final link inputs. The diagnostic manifest SHA-256 is `7116DCD220E5071A163FF98BD34E3A8C6548ED1A295C59E991325996D7685D7A`. The deletion manifest SHA-256 is `653D535B184ECC798FAD4E0748A6EF8CD81D20ADCD551EC9C7D482B6562A5DFF`.
 
 The follow-up restored Archimonde's weekly raid drop and exercised the infusion with a crystal taken from the actual corpse. [Archimonde loot audit](draenor-ring-archimonde-crystallized-fel-2026-12-28.md)
+
+The DPS combat follow-up restored the shared item use and checked the different effect amounts for rings at item levels 735 and 795. The five-ring infusion regression passed again with that combat build. [DPS ring combat audit](draenor-ring-dps-combat-2026-12-28.md)
