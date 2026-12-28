@@ -1,7 +1,7 @@
 #define HIGHMAUL_RING_NATIVE_SUPPORT_ONLY
 #include "NativeHighmaulRingLoot.cpp"
 #undef HIGHMAUL_RING_NATIVE_SUPPORT_ONLY
-#include "DraenorDamageRings.h"
+#include "DraenorLegendaryRings.h"
 #include "DraenorRingInfusion.h"
 #include "SpellPackets.h"
 
@@ -10,9 +10,9 @@ void AddSC_draenor_damage_ring_spells();
 namespace
 {
 constexpr uint32 FirstCharacter = 402600;
-constexpr auto Thorasus = DraenorDamageRings::Rings[0];
-constexpr auto Nithramus = DraenorDamageRings::Rings[1];
-constexpr auto Maalus = DraenorDamageRings::Rings[2];
+constexpr auto Thorasus = DraenorLegendaryRings::DamageRings[0];
+constexpr auto Nithramus = DraenorLegendaryRings::DamageRings[1];
+constexpr auto Maalus = DraenorLegendaryRings::DamageRings[2];
 
 void DumpSpell(SpellInfo const& spell)
 {
@@ -134,7 +134,7 @@ void CheckEmpowerment(Map& map, Position const& position, LootPlayer& player, It
     EquipRing(stranger, Maalus.Item);
     EquipRing(farMember, Maalus.Item);
     Require(carrier.AddItem(Maalus.Item, 1), "Could not set up a carried, unequipped ring");
-    for (auto const& entry : DraenorDamageRings::Rings)
+    for (auto const& entry : DraenorLegendaryRings::DamageRings)
         for (auto* visitor : {&player, &member, &carrier, &stranger, &farMember})
             visitor->RemoveSpellCooldown(entry.Activate, false);
 
@@ -157,7 +157,7 @@ void CheckEmpowerment(Map& map, Position const& position, LootPlayer& player, It
     Require(!carrier.HasAura(Maalus.Empower) && !stranger.HasAura(Maalus.Empower) && !farMember.HasAura(Maalus.Empower) &&
         !carrier.HasSpellCooldown(Maalus.Activate) && !stranger.HasSpellCooldown(Maalus.Activate) && !farMember.HasSpellCooldown(Maalus.Activate),
         "The activation affected an unequipped, unrelated or distant player");
-    for (auto const& entry : DraenorDamageRings::Rings)
+    for (auto const& entry : DraenorLegendaryRings::DamageRings)
         Require(player.GetSpellCooldownDelay(entry.Activate) > 118 && member.GetSpellCooldownDelay(entry.Activate) > 118,
             "The two-minute DPS cooldown did not reach both wearers and all three spell aliases");
 
@@ -170,7 +170,7 @@ void CheckEmpowerment(Map& map, Position const& position, LootPlayer& player, It
         std::cout << "EXPECTED COUNTERFACTUAL the native save and load discarded both active DPS ring cooldowns\n";
         return;
     }
-    for (auto const& entry : DraenorDamageRings::Rings)
+    for (auto const& entry : DraenorLegendaryRings::DamageRings)
         Require(player.GetSpellCooldownDelay(entry.Activate) > 115 && player.GetSpellCooldownDelay(entry.Activate) <= 120 &&
             member.GetSpellCooldownDelay(entry.Activate) > 115 && member.GetSpellCooldownDelay(entry.Activate) <= 120,
             "The native save and login load did not preserve the remaining DPS ring cooldown");
@@ -190,7 +190,7 @@ void CheckEmpowerment(Map& map, Position const& position, LootPlayer& player, It
     Actor two(&map, 299, 45602, nearby);
     Actor outside(&map, 299, 45603, beyond);
     Actor corpse(&map, 299, 45604, nearby);
-    Actor crystal(&map, DraenorDamageRings::PrismaticCrystal, 45605, firstTarget);
+    Actor crystal(&map, DraenorLegendaryRings::PrismaticCrystal, 45605, firstTarget);
     for (auto* target : {&one, &two, &outside, &corpse, &crystal})
     {
         target->SetLevel(100);
@@ -225,7 +225,7 @@ void CheckEmpowerment(Map& map, Position const& position, LootPlayer& player, It
         outside.GetHealth() == outsideHealth && crystal.GetHealth() == crystalHealth && !corpse.IsAlive(),
         "The remaining player and pet contribution did not split into one 3,000-damage hit per nearby enemy");
 
-    for (auto const& entry : DraenorDamageRings::Rings)
+    for (auto const& entry : DraenorLegendaryRings::DamageRings)
     {
         player.RemoveSpellCooldown(entry.Activate, false);
         member.RemoveSpellCooldown(entry.Activate, false);
@@ -297,4 +297,6 @@ void CheckRingCombat()
 }
 }
 
+#ifndef DRAENOR_RING_COMBAT_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckRingCombat, false); }
+#endif

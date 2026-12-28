@@ -63,7 +63,7 @@
 #include "CookingTheBooks.h"
 #include "DraenorRingBlessing.h"
 #include "DraenorRingInfusion.h"
-#include "DraenorDamageRings.h"
+#include "DraenorLegendaryRings.h"
 #include "BladefuryInfiltration.h"
 #include "DraenorNavalEquipment.h"
 #include "DraenorShipyardUpgrades.h"
@@ -6619,7 +6619,7 @@ void Player::_LoadSpellCooldowns(PreparedQueryResult result)
             if (db_time <= curTime)
                 continue;
 
-            double const end = DraenorDamageRings::IsActivation(spell_id) ? getPreciseTime() + difftime(db_time, curTime) : double(db_time);
+            double const end = DraenorLegendaryRings::IsActivation(spell_id) ? getPreciseTime() + difftime(db_time, curTime) : double(db_time);
             AddSpellCooldown(spell_id, item_id, end);
 
             TC_LOG_DEBUG("sql.sql", "Player (GUID: %u) spell %u, item %u cooldown loaded (%u secs).", GetGUIDLow(), spell_id, item_id, uint32(db_time-curTime));
@@ -6646,7 +6646,7 @@ void Player::_SaveSpellCooldowns(CharacterDatabaseTransaction& trans)
     {
         // Ring cooldowns count down on the steady clock. Save their wall-clock deadline for offline time.
         double end = itr->second.end;
-        if (DraenorDamageRings::IsActivation(itr->first))
+        if (DraenorLegendaryRings::IsActivation(itr->first))
             end = double(curTime) + std::ceil(end - steadyTime);
 
         if (end <= curTime)

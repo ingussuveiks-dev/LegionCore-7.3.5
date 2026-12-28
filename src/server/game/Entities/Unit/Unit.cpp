@@ -20,7 +20,7 @@
 #include "StormwindImposterHay.h"
 #include "UnGoroObservations.h"
 #include "DreadscarRitualLoot.h"
-#include "DraenorDamageRings.h"
+#include "DraenorLegendaryRings.h"
 #include "ArboretumSerpent.h"
 #include "HealingAmount.h"
 #include "Anticheat.h"
@@ -1305,15 +1305,16 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
         }
     }
 
-    if (IsControlledByPlayer() && this != victim && damagetype != NODAMAGE && victim->GetEntry() != DraenorDamageRings::PrismaticCrystal)
+    if (IsControlledByPlayer() && this != victim && damagetype != NODAMAGE && victim->GetEntry() != DraenorLegendaryRings::PrismaticCrystal)
         if (Player* owner = GetCharmerOrOwnerPlayerOrPlayerItself(); owner && owner != victim)
-            for (auto const& ring : DraenorDamageRings::Rings)
+            for (auto const& ring : DraenorLegendaryRings::DamageRings)
                 if (Aura* aura = owner->GetAura(ring.Empower); aura && !aura->IsExpired())
                 {
-                    bool const isBurst = spellProto && std::any_of(DraenorDamageRings::Rings.begin(), DraenorDamageRings::Rings.end(),
+                    auto const& rings = DraenorLegendaryRings::DamageRings;
+                    bool const isBurst = spellProto && std::any_of(rings.begin(), rings.end(),
                         [spellProto](auto const& entry) { return entry.Burst == spellProto->Id; });
                     if (!isBurst)
-                        aura->SetScriptData(DraenorDamageRings::RecordDamage, uint32(std::min<uint64>(health, damage)));
+                        aura->SetScriptData(DraenorLegendaryRings::RecordDamage, uint32(std::min<uint64>(health, damage)));
                     break;
                 }
 
@@ -12392,6 +12393,12 @@ uint64 Unit::DealHeal(Unit* victim, uint64 addhealth, SpellInfo const* spellProt
         if (Creature* creature = victim->ToCreature())
             creature->NotifyHealApplied64(this, addhealth, gain);
     }
+
+    // Etheralus counts health restored by the wearer or their summon. Leech is derived from another combat event.
+    if (gain && spellProto && spellProto->Id != 143924 && spellProto->Id != 146347)
+        if (Player* healer = GetCharmerOrOwnerPlayerOrPlayerItself())
+            if (Aura* aura = healer->GetAura(DraenorLegendaryRings::Etheralus.Empower); aura && !aura->IsExpired())
+                aura->SetScriptData(DraenorLegendaryRings::RecordHealing, uint32(std::min<uint64>(gain, std::numeric_limits<uint32>::max())));
 
     Unit* unit = this;
 

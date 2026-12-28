@@ -32,6 +32,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "DraenorLegendaryRings.h"
 #include "FrenzyheartCamp.h"
 #include "StormwindImposterHay.h"
 #include "World.h"
@@ -3914,6 +3915,13 @@ void SpellMgr::LoadSpellCustomAttr()
     {
         spellInfo->GetMisc()->MiscData.Attributes[3] |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
         spellInfo->GetMisc()->MiscData.Attributes[3] &= ~SPELL_ATTR3_DEATH_PERSISTENT;
+    });
+
+    // Each Etheralus wearer contributes a separate absorb using their already modified effective healing.
+    ApplySpellFix({DraenorLegendaryRings::Etheralus.Burst}, [](SpellInfo* spellInfo)
+    {
+        spellInfo->GetMisc()->MiscData.Attributes[3] |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
+        spellInfo->GetMisc()->MiscData.Attributes[6] |= SPELL_ATTR6_NO_DONE_PCT_DAMAGE_MODS;
     });
    
     ApplySpellFix({
