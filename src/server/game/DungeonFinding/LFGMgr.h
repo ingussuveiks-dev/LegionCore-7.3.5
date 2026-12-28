@@ -296,6 +296,7 @@ struct LFGDungeonData
 {
     LFGDungeonData();
     explicit LFGDungeonData(LFGDungeonsEntry const* _dbc);
+    bool IsDraenorRaidFinder() const;
 
     LFGDungeonsEntry const* dbc;
     uint32 id;

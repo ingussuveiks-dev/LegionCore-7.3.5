@@ -6807,6 +6807,8 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
             groupGuid = group->GetGUID();
 
     uint32 dungeonId = sLFGMgr->GetDungeon(groupGuid);
+    auto const* assigned = dungeonId ? sLFGMgr->GetLFGDungeon(dungeonId) : nullptr;
+    bool const draenorRaidFinder = assigned && assigned->IsDraenorRaidFinder();
     bool isLFGEncounter = false;
     uint32 fullEncounterIndex = 0;
     if (lfg::LfgReward const* reward = sLFGMgr->GetDungeonReward(dungeonId, unit->getLevel()))
@@ -6819,6 +6821,7 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
     }
 
     uint32 encounterId = 0;
+    bool creditedWingEncounter = false;
     bool findCustomDungeon = false;
 
     for (auto encounter : *encounters)
@@ -6827,7 +6830,10 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
         if (encounter->creditType == type && encounter->creditEntry == creditEntry)
         {
             if (!isLFGEncounter || (completedEncounter & fullEncounterIndex))
+            {
                 completedEncounters |= completedEncounter;
+                creditedWingEncounter = true;
+            }
 
             encounterId = encounter->dbcEntry->ID;
             if (encounter->lastEncounterDungeon && !isLFGEncounter)
@@ -6845,7 +6851,10 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
 
     // TC_LOG_DEBUG("lfg", "UpdateEncounterState dungeonId %u fullEncounterIndex %u completedEncounters %u", dungeonId, fullEncounterIndex, completedEncounters);
 
-    if (dungeonId && (fullEncounterIndex == completedEncounters || findCustomDungeon)) // For auto find dungeonId disable find last encounter from base, need 
+    bool const complete = draenorRaidFinder
+        ? isLFGEncounter && creditedWingEncounter && (completedEncounters & fullEncounterIndex) == fullEncounterIndex
+        : fullEncounterIndex == completedEncounters || findCustomDungeon;
+    if (dungeonId && complete)
     {
         auto const& players = GetPlayers();
         for (const auto& itr : players)

@@ -1963,6 +1963,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         bool CanSelectQuestPackageItem(QuestPackageItemEntry const* questPackageItem) const;
         void RewardQuestPackage(uint32 questPackageId, uint32 onlyItemId = 0);
         void RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce = true);
+        void RewardWeeklyRaidFinderQuest(Quest const* quest, uint32 wingId);
         void SetRewardedQuest(uint32 quest_id);
         void FailQuest(uint32 quest_id);
         bool SatisfyQuestSkill(Quest const* qInfo, bool msg) const;
@@ -3466,6 +3467,9 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void _SaveArmyTrainingInfo(CharacterDatabaseTransaction& trans);
         void _SaveAccountProgress(CharacterDatabaseTransaction& trans);
         void _SaveLfgCooldown(CharacterDatabaseTransaction& trans);
+        void SetLfgCooldown(uint32 dungeonId, uint32 respawnTime);
+        void SaveLfgCooldowns(CharacterDatabaseTransaction& trans, uint32 dungeonId);
+        void RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 weeklyRaidWing);
 
         /*********************************************************/
         /***              ENVIRONMENTAL SYSTEM                 ***/

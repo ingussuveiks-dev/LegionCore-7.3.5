@@ -22020,6 +22020,16 @@ void RemoveQuestRewardItems(Player& player, Quest const* quest)
 
 void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, bool announce)
 {
+    RewardQuestInternal(quest, reward, questGiver, announce, 0);
+}
+
+void Player::RewardWeeklyRaidFinderQuest(Quest const* quest, uint32 wingId)
+{
+    RewardQuestInternal(quest, 0, nullptr, false, wingId);
+}
+
+void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 weeklyRaidWing)
+{
     uint32 const quest_id = quest->GetQuestId();
     if (quest_id == KezanLifeSavings::Quest &&
         (!KezanLifeSavings::IsYachtReceiver(questGiver ? questGiver->ToWorldObject() : nullptr) ||
@@ -22379,6 +22389,12 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     // survive a restart while the chosen reward still awaited the next save.
     SaveInventoryAndGoldToDB(rewardTrans);
     _SaveQuestStatus(rewardTrans);
+    if (weeklyRaidWing)
+    {
+        time_t const reset = sWorld->getNextInstanceWeeklyReset();
+        SetLfgCooldown(weeklyRaidWing, uint32(reset + (reset <= GameTime::GetGameTime() ? WEEK : 0)));
+        SaveLfgCooldowns(rewardTrans, weeklyRaidWing);
+    }
     // Keep these daily lockouts in the same transaction as their rewards.
     if (TanaanPlanningMap::ForOil(quest_id) || TanaanPlanningMap::ForTask(quest_id) || TanaanPlanningMap::IsFollowup(quest_id) ||
         quest_id == BurlapGrind::DailyQuest)
@@ -28648,10 +28664,15 @@ void Player::_LoadLfgCooldown(PreparedQueryResult result)
 
 void Player::_SaveLfgCooldown(CharacterDatabaseTransaction& trans)
 {
+    SaveLfgCooldowns(trans, 0);
+}
+
+void Player::SaveLfgCooldowns(CharacterDatabaseTransaction& trans, uint32 dungeonId)
+{
     CharacterDatabasePreparedStatement* stmt = NULL;
     for (PlayerLfgCooldownMap::iterator iter = m_playerLfgCooldown.begin(); iter != m_playerLfgCooldown.end(); ++iter)
     {
-        if (!iter->second.state)
+        if (!iter->second.state || (dungeonId && iter->first != dungeonId))
             continue;
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_PLAYER_LFGCOOLDOWN);
@@ -28687,6 +28708,11 @@ void Player::AddLfgCooldown(uint32 dungeonId)
         respawnTime = uint32(reset + (reset <= GameTime::GetGameTime() ? DAY : 0));
     }
 
+    SetLfgCooldown(dungeonId, respawnTime);
+}
+
+void Player::SetLfgCooldown(uint32 dungeonId, uint32 respawnTime)
+{
     playerLfgCooldown& lfgCooldown = m_playerLfgCooldown[dungeonId];
     lfgCooldown.dungeonId = dungeonId;
     lfgCooldown.respawnTime = respawnTime;

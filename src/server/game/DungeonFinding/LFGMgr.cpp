@@ -1856,8 +1856,25 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
         return;
     }
 
-    bool const activeHeroic = completedMap && completedMap->GetDifficultyID() == DIFFICULTY_HEROIC &&
-        GetOldState(gguid, queueId) == LFG_STATE_DUNGEON;
+    bool const activeRun = GetOldState(gguid, queueId) == LFG_STATE_DUNGEON;
+    bool const activeHeroic = completedMap && completedMap->GetDifficultyID() == DIFFICULTY_HEROIC && activeRun;
+    auto const* assigned = GetLFGDungeon(dungeonId);
+    bool const draenorRaidFinder = assigned && assigned->IsDraenorRaidFinder();
+    if (draenorRaidFinder)
+    {
+        if (!activeRun || !completedMap || completedMap->GetId() != uint32(assigned->map) ||
+            completedMap->GetDifficultyID() != assigned->difficulty)
+            return;
+
+        auto const& occupants = completedMap->GetPlayers();
+        if (std::none_of(occupants.begin(), occupants.end(), [gguid](auto const& ref)
+        {
+            Player const* member = ref.getSource();
+            Group const* group = member ? member->GetGroup() : nullptr;
+            return group && group->isLFGGroup() && group->GetGUID() == gguid;
+        }))
+            return;
+    }
     SetState(gguid, LFG_STATE_FINISHED_DUNGEON, queueId);
 
     const GuidSet& players = GetPlayers(gguid);
@@ -1871,7 +1888,12 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
 
         uint32 rDungeonId = 0;
         const LfgDungeonSet& dungeons = GetSelectedDungeons(guid, queueId);
-        if (!dungeons.empty())
+        if (draenorRaidFinder)
+        {
+            if (dungeons.contains(dungeonId))
+                rDungeonId = dungeonId;
+        }
+        else if (!dungeons.empty())
             rDungeonId = *dungeons.begin();
 
         LfgDungeonSet const completedDungeons = dungeons;
@@ -1887,6 +1909,12 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
         }
 
         if (player->GetSession()->IsServerControlledPlayer())
+            continue;
+
+        Group const* group = player->GetGroup();
+        bool const completedAssignedInstance = player->GetMap() == completedMap &&
+            group && group->isLFGGroup() && group->GetGUID() == gguid;
+        if (draenorRaidFinder && (!rDungeonId || !completedAssignedInstance))
             continue;
 
         LFGDungeonData const* rDungeon = GetLFGDungeon(rDungeonId, player->GetTeam());
@@ -1926,9 +1954,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
             continue;
         }
 
-        Group const* group = player->GetGroup();
-        bool const completedRandomHeroic = activeHeroic && player->GetMap() == completedMap &&
-            GetNumismaticsQueue(completedDungeons, *dungeonDone) && group && group->isLFGGroup() && group->GetGUID() == gguid;
+        bool const completedRandomHeroic = activeHeroic && completedAssignedInstance && GetNumismaticsQueue(completedDungeons, *dungeonDone);
         if (rDungeonId == DraenorNumismatics::DraenorRandomHeroic && !completedRandomHeroic)
             continue;
         if (completedRandomHeroic)
@@ -1948,7 +1974,8 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
         }
 
         bool done = reward->RewardPlayer(player, rDungeon, rDungeonId);
-        player->AddLfgCooldown(rDungeonId);
+        if (!draenorRaidFinder)
+            player->AddLfgCooldown(rDungeonId);
 
         TC_LOG_DEBUG("lfg.dungeon.finish", "LFGMgr::FinishDungeon: [" UI64FMTD "] done dungeon %u, %s previously done.", player->GetGUID().GetCounter(), GetDungeon(gguid), done ? " " : " not");
         LfgPlayerRewardData data = LfgPlayerRewardData(rDungeon->dbc->Entry(), dungeonDone->dbc->Entry(), done, reward);
@@ -3096,6 +3123,11 @@ minlevel(_dbc->MinLevel), maxlevel(_dbc->MaxLevel), difficulty(Difficulty(_dbc->
 {
 }
 
+bool LFGDungeonData::IsDraenorRaidFinder() const
+{
+    return expansion == EXPANSION_WARLORDS_OF_DRAENOR && dbc && dbc->IsRaidFinder();
+}
+
 LfgJoinResultData::LfgJoinResultData(LfgJoinResult _result, LfgRoleCheckState _state, uint32 _queueId) : result(_result), state(_state), queueId(_queueId)
 {
 }
@@ -3133,11 +3165,18 @@ bool LfgReward::RewardPlayer(Player* player, LFGDungeonData const* randomDungeon
 
     if (!player->IsLfgCooldown(dungeonId))
     {
-        player->AddDelayedEvent(100, [player, quest, randomDungeon] () -> void {
+        player->AddDelayedEvent(100, [player, quest, randomDungeon, dungeonId] () -> void {
             if (!player)
                 return;
 
-            player->RewardQuest(quest, 0, nullptr, false);
+            if (randomDungeon && randomDungeon->IsDraenorRaidFinder())
+            {
+                if (player->IsLfgCooldown(dungeonId))
+                    return;
+                player->RewardWeeklyRaidFinderQuest(quest, dungeonId);
+            }
+            else
+                player->RewardQuest(quest, 0, nullptr, false);
 
             if (uint32 bonusRep = randomDungeon ? randomDungeon->dbc->BonusReputationAmount : 0)
                 if (uint32 faction = player->GetLfgBonusFaction())
