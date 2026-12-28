@@ -147,6 +147,7 @@
 #include "DraenorTormmok.h"
 #include "DraenorDungeonDailies.h"
 #include "DraenorNumismatics.h"
+#include "DraenorMythicValor.h"
 #include "HellfireAssault.h"
 #include "HellfireSocrethar.h"
 #include "HellfireCitadelAttunements.h"
@@ -22028,6 +22029,23 @@ void Player::RewardWeeklyRaidFinderQuest(Quest const* quest, uint32 wingId)
     RewardQuestInternal(quest, 0, nullptr, false, wingId);
 }
 
+void Player::RewardDraenorMythicValor(uint32 dungeonId)
+{
+    if (IsLfgCooldown(dungeonId))
+        return;
+
+    uint32 const currency = DraenorMythicValor::Currency;
+    uint32 const amount = DraenorMythicValor::Amount * sDB2Manager.GetCurrencyPrecision(currency);
+    ModifyCurrency(currency, amount, true, true);
+    SendDisplayToast(currency, ToastType::CURRENCY, false, amount, DisplayToastMethod::DISPLAY_TOAST_SPECIAL_UNK);
+
+    auto transaction = CharacterDatabase.BeginTransaction();
+    SetWeeklyLfgCooldown(dungeonId);
+    _SaveCurrency(transaction);
+    SaveLfgCooldowns(transaction, dungeonId);
+    CharacterDatabase.CommitTransaction(transaction);
+}
+
 void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 weeklyRaidWing)
 {
     uint32 const quest_id = quest->GetQuestId();
@@ -22391,8 +22409,7 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
     _SaveQuestStatus(rewardTrans);
     if (weeklyRaidWing)
     {
-        time_t const reset = sWorld->getNextInstanceWeeklyReset();
-        SetLfgCooldown(weeklyRaidWing, uint32(reset + (reset <= GameTime::GetGameTime() ? WEEK : 0)));
+        SetWeeklyLfgCooldown(weeklyRaidWing);
         SaveLfgCooldowns(rewardTrans, weeklyRaidWing);
     }
     // Keep these daily lockouts in the same transaction as their rewards.
@@ -28717,6 +28734,12 @@ void Player::SetLfgCooldown(uint32 dungeonId, uint32 respawnTime)
     lfgCooldown.dungeonId = dungeonId;
     lfgCooldown.respawnTime = respawnTime;
     lfgCooldown.state = true;
+}
+
+void Player::SetWeeklyLfgCooldown(uint32 dungeonId)
+{
+    time_t const reset = sWorld->getNextInstanceWeeklyReset();
+    SetLfgCooldown(dungeonId, uint32(reset + (reset <= GameTime::GetGameTime() ? WEEK : 0)));
 }
 
 bool Player::IsLfgCooldown(uint32 dungeonId)

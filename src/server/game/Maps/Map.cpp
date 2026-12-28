@@ -65,6 +65,7 @@
 #include "InstancePackets.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "DraenorMythicValor.h"
 #include "Map.h"
 #include "LakeshoreSurvey.h"
 #include "LosingGround.h"
@@ -6784,6 +6785,48 @@ WorldObject* Map::GetActiveObjectWithEntry(uint32 entry)
     return nullptr;
 }
 
+namespace
+{
+void RewardDraenorMythicCompletion(Map& map, uint32 encounterId, EncounterCreditType type, Unit* source, Player* credited)
+{
+    if (map.GetDifficultyID() != DIFFICULTY_MYTHIC_DUNGEON || map.GetLootDifficulty() != DIFFICULTY_MYTHIC_DUNGEON ||
+        map.isChallenge() || !credited || std::find(DraenorMythicValor::FinalEncounters.begin(),
+            DraenorMythicValor::FinalEncounters.end(), encounterId) == DraenorMythicValor::FinalEncounters.end())
+        return;
+
+    Creature const* boss = source->ToCreature();
+    if (!boss || !boss->GetDBTableGUIDLow() || boss->GetMap() != &map || !boss->IsDamageEnoughForLootingAndReward())
+        return;
+    // The ordinary death dispatcher records encounters while the kill is in progress.
+    // Scripted multi-actor encounters publish only after the actual last actor dies.
+    if (type == ENCOUNTER_CREDIT_KILL_CREATURE ? !boss->IsInKillingProcess() :
+        type != ENCOUNTER_CREDIT_SCRIPTED || boss->IsAlive())
+        return;
+
+    for (LFGDungeonsEntry const* dungeon : sLfgDungeonsStore)
+        if (dungeon->MapID == map.GetId() && dungeon->ExpansionLevel == EXPANSION_WARLORDS_OF_DRAENOR &&
+            dungeon->DifficultyID == DIFFICULTY_MYTHIC_DUNGEON)
+        {
+            auto reward = [&](Player& member)
+            {
+                if (member.GetMap() == &map && member.IsInWorld() && member.CanContact() && member.getLevel() >= dungeon->MinLevel &&
+                    !member.IsSpectator() && !member.isGameMaster() && !member.GetSession()->IsServerControlledPlayer() &&
+                    member.InSamePhase(boss) && member.IsAtGroupRewardDistance(boss))
+                    member.RewardDraenorMythicValor(dungeon->ID);
+            };
+            if (Group* group = credited->GetGroup())
+            {
+                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                    if (Player* member = ref->getSource())
+                        reward(*member);
+            }
+            else
+                reward(*credited);
+            return;
+        }
+}
+}
+
 void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Unit* source, Unit* unit)
 {
     InstanceScript* instance = source->GetInstanceScript();
@@ -6884,7 +6927,10 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
     }
 
     if (instance)
+    {
         instance->SetCompletedEncountersMask(completedEncounters);
+        RewardDraenorMythicCompletion(*this, encounterId, type, source, player);
+    }
 
     sLFGMgr->SetCompletedMask(groupGuid, completedEncounters);
 }
