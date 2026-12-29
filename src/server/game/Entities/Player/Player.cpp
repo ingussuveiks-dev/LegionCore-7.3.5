@@ -152,6 +152,7 @@
 #include "HellfireSocrethar.h"
 #include "HellfireCitadelAttunements.h"
 #include "HighmaulRingLoot.h"
+#include "FoundryElementalRunes.h"
 #include "FoundryQuestVault.h"
 #include "DraenorWarPlanning.h"
 #include "DenOfWolves.h"
@@ -37688,11 +37689,13 @@ void Player::StoreLootItem(uint8 lootSlot, Loot* loot)
         HighmaulRingLoot::FindSource(loot->objEntry) : nullptr;
     bool const blackhandArm = qitem && item->item.ItemID == 115523 && loot->objGuid.IsCreatureOrVehicle() &&
         loot->objGuid.GetMapId() == FoundryQuestVault::MapId && loot->objEntry == 77325;
+    bool const furnaceHeart = qitem && item->item.ItemID == FoundryElementalRunes::FurnaceHeart && loot->objGuid.IsCreatureOrVehicle() &&
+        loot->objGuid.GetMapId() == FoundryElementalRunes::MapId && loot->objEntry == FoundryElementalRunes::Furnace.Entry;
     bool const crystallizedFel = qitem && item->item.ItemID == DraenorRingInfusion::Crystal && loot->objGuid.IsCreatureOrVehicle() &&
         loot->objGuid.GetMapId() == HellfireCitadelAttunements::MapId && loot->objEntry == DraenorRingInfusion::Archimonde;
     GuidSet const noTradeRecipients;
     // Each eligible raider has a personal quest drop that stays bound to its recipient.
-    auto const& tradeRecipients = crystallizedFel || blackhandArm || (highmaul && highmaul->ItemId == item->item.ItemID) ?
+    auto const& tradeRecipients = crystallizedFel || blackhandArm || furnaceHeart || (highmaul && highmaul->ItemId == item->item.ItemID) ?
         noTradeRecipients : item->GetAllowedLooters();
     Item* newitem = StoreNewItem(dest, item->item.ItemID, true, item->item.RandomPropertiesID, tradeRecipients,
         item->item.ItemBonus.BonusListIDs, item->item.ItemBonus.Context, false, equipFromLoot);

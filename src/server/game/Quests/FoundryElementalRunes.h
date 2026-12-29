@@ -7,6 +7,7 @@ namespace FoundryElementalRunes
 {
     constexpr uint32 MapId = 1205;
     constexpr uint32 Rune = 115510;
+    constexpr uint32 FurnaceHeart = 115479;
 
     struct Source
     {
@@ -16,10 +17,12 @@ namespace FoundryElementalRunes
         bool IsMaiden = false;
     };
 
+    constexpr Source Furnace{76806, 501883, 76806};
+
     constexpr std::array Sources{
         Source{76877, 501923, 76877}, // Gruul
         Source{77182, 502065, 77182}, // Oregorger
-        Source{76806, 501883, 76806}, // The Blast Furnace
+        Furnace,
         Source{76973, 501189, 76973}, // Hans'gar
         Source{76974, 501122, 76973}, // Franzok
         Source{76814, 501161, 76814}, // Flamebender Ka'graz

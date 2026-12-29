@@ -206,17 +206,20 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     constexpr uint32 MightOfTheElementalLords = 36013, AccountRuneBonus = 4;
     LootItem* rune = nullptr;
     LootItem* arm = nullptr;
+    LootItem* heart = nullptr;
     for (auto& item : loot.quest_items)
     {
         if (item.item.ItemID == FoundryElementalRunes::Rune)
             rune = &item;
         if (boss.GetEntry() == Blackhand && item.item.ItemID == SeveredArm)
             arm = &item;
+        if (boss.GetEntry() == FoundryElementalRunes::Furnace.Entry && item.item.ItemID == FoundryElementalRunes::FurnaceHeart)
+            heart = &item;
     }
-    if (!rune && !arm)
+    if (!rune && !arm && !heart)
         return;
 
-    for (LootItem* drop : {rune, arm})
+    for (LootItem* drop : {rune, arm, heart})
         if (drop)
         {
             drop->loot_restricted = true;
@@ -242,6 +245,8 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
             continue;
         if (arm && player->HasQuestForItem(arm->item.ItemID))
             arm->allowedGUIDs.insert(player->GetGUID());
+        if (heart && player->HasQuestForItem(heart->item.ItemID))
+            heart->allowedGUIDs.insert(player->GetGUID());
         if (rune && player->HasQuestForItem(rune->item.ItemID))
         {
             if (player->HasAccountQuest(MightOfTheElementalLords) && !player->GetQuestRewardStatus(MightOfTheElementalLords))
@@ -250,7 +255,7 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
                 rune->allowedGUIDs.insert(player->GetGUID());
         }
 
-        // An arm and rune roll on the same kill share one weekly eligibility check.
+        // All quest drops from this kill share one weekly eligibility check.
         player->AddPlayerLootCooldown(source->WeeklyCredit, boss.GetGUIDLow(), TYPE_CREATURE, true, boss.GetMap()->GetDifficultyID());
     }
 
