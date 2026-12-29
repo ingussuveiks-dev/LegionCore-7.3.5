@@ -12,6 +12,8 @@ namespace DraenorShipwright
 struct Council
 {
     uint32 Map, Area, Leader, Quest, LegacyQuest, Offer, LegacyOffer, ShipwrightQuest;
+
+    constexpr uint32 OtherQuest(uint32 quest) const { return quest == Quest ? LegacyQuest : Quest; }
 };
 
 constexpr Council AllianceCouncil{1159, 7086, 92219, 40418, 38253, 197203, 184570, 38257};

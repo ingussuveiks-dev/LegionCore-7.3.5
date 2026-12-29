@@ -3766,6 +3766,17 @@ bool DraenorShipwright::CanOpenCouncil(Player const& player, Council const& coun
         player.GetQuestStatus(council.ShipwrightQuest) == QUEST_STATUS_NONE;
 }
 
+namespace
+{
+void ClearCouncilAlternate(Player& player, DraenorShipwright::Council const& council, uint32 rewardedQuest)
+{
+    uint32 const alternate = council.OtherQuest(rewardedQuest);
+    if (uint16 slot = player.FindQuestSlot(alternate); slot < MAX_QUEST_LOG_SIZE)
+        player.SetQuestSlot(slot, 0);
+    player.RemoveActiveQuest(alternate);
+}
+}
+
 DraenorShipwright::Shipyard const& DraenorShipwright::ShipyardForPlayer(Player const& player)
 {
     return player.GetTeam() == ALLIANCE ? AllianceShipyard : HordeShipyard;
@@ -20910,7 +20921,7 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
     }
 
     if (auto const* council = DraenorShipwright::CouncilForQuest(quest->GetQuestId()))
-        if (!DraenorShipwright::AtOwnCouncil(*this, *council))
+        if (!DraenorShipwright::AtOwnCouncil(*this, *council) || GetQuestRewardStatus(council->OtherQuest(quest->GetQuestId())))
             return false;
 
     if (quest->GetQuestId() == KhadgarTask::ScryingQuest &&
@@ -22133,6 +22144,9 @@ void Player::RewardDraenorMythicValor(uint32 dungeonId)
 void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* questGiver, bool announce, uint32 draenorFinderDungeon)
 {
     uint32 const quest_id = quest->GetQuestId();
+    auto const* council = DraenorShipwright::CouncilForQuest(quest_id);
+    if (council && !CanRewardQuest(quest, reward, false))
+        return;
     if (quest_id == KezanLifeSavings::Quest &&
         (!KezanLifeSavings::IsYachtReceiver(questGiver ? questGiver->ToWorldObject() : nullptr) ||
             !IsInWorld() || !IsAlive() || getRace() != RACE_GOBLIN || IsSpectator() || GetVehicle() || GetTransport() ||
@@ -22487,6 +22501,8 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
 
     // Must come after the insert in m_RewardedQuests because of spell_area check
     RemoveActiveQuest(quest_id);
+    if (council)
+        ClearCouncilAlternate(*this, *council, quest_id);
 
     SendQuestReward(quest, XP, questGiver ? questGiver->ToCreature() : nullptr, moneyRew, !announce);
 
@@ -36374,9 +36390,15 @@ void Player::UpdateAreaDependentAuras(uint32 newArea)
     // Older offers could apply the dummy aura even when the quest never opened.
     // Clear that stale receipt before the native area spell can try again.
     for (auto const* council : {&DraenorShipwright::AllianceCouncil, &DraenorShipwright::HordeCouncil})
-        if (newArea == council->Area && HasAura(council->Offer, GetGUID()) &&
-            DraenorShipwright::CanOpenCouncil(*this, *council, council->Offer))
-            RemoveAurasDueToSpell(council->Offer, GetGUID());
+        if (newArea == council->Area && DraenorShipwright::AtOwnCouncil(*this, *council))
+        {
+            if (GetQuestRewardStatus(council->Quest))
+                ClearCouncilAlternate(*this, *council, council->Quest);
+            else if (GetQuestRewardStatus(council->LegacyQuest))
+                ClearCouncilAlternate(*this, *council, council->LegacyQuest);
+            else if (HasAura(council->Offer, GetGUID()) && DraenorShipwright::CanOpenCouncil(*this, *council, council->Offer))
+                RemoveAurasDueToSpell(council->Offer, GetGUID());
+        }
 
     // some auras applied at subzone enter
     SpellAreaForAreaMapBounds saBounds = sSpellMgr->GetSpellAreaForAreaMapBounds(newArea);

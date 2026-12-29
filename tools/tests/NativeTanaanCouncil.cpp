@@ -126,6 +126,14 @@ void EnterCouncilArea(LootPlayer& player)
     player.UpdateZone(zone, area);
 }
 
+void AddSavedAlternate(LootPlayer& player, uint32 quest)
+{
+    uint16 const slot = player.FindQuestSlot(0);
+    Require(slot < MAX_QUEST_LOG_SIZE, "The saved alternate fixture requires an empty quest slot");
+    player.SetQuestStatus(quest, QUEST_STATUS_COMPLETE);
+    player.SetQuestSlot(slot, quest);
+}
+
 void CheckFaction(Council const& council, bool fixed, bool legacy)
 {
     bool const horde = council.Map == HordeCouncil.Map;
@@ -193,9 +201,29 @@ void CheckFaction(Council const& council, bool fixed, bool legacy)
     Require(!owner.IsActiveQuest(other), "The alternate council opened over an active route");
     Accept(owner, *leader, council.ShipwrightQuest);
     Require(!owner.IsActiveQuest(council.ShipwrightQuest), "The shipwright was offered before the council reward");
+
+    // Older saved logs can contain both variants at the same time.
+    AddSavedAlternate(owner, other);
     TurnInCouncil(owner, *leader, selected);
     Require(owner.GetQuestRewardStatus(selected), "The original faction leader did not accept the selected council");
+    if (std::getenv("LEGION_TANAAN_COUNCIL_CHOICE_BASELINE"))
+    {
+        TurnInCouncil(owner, *leader, other);
+        Require(owner.GetQuestRewardStatus(other), "The old build unexpectedly blocked the extra council reward");
+        return;
+    }
+    Require(!owner.IsActiveQuest(other) && owner.FindQuestSlot(other) == MAX_QUEST_LOG_SIZE && !owner.GetQuestRewardStatus(other),
+        "Choosing one council did not retire the saved alternate log entry");
+
+    // The alternate can also have survived a previously recorded reward.
+    AddSavedAlternate(owner, other);
+    TurnInCouncil(owner, *leader, other);
+    Require(!owner.GetQuestRewardStatus(other), "An already rewarded character claimed both councils");
+    owner.RewardQuest(sQuestDataStore->GetQuestTemplate(other), 0, leader, false);
+    Require(!owner.GetQuestRewardStatus(other), "The direct reward path bypassed the council choice");
     EnterCouncilArea(owner);
+    Require(!owner.IsActiveQuest(other) && owner.FindQuestSlot(other) == MAX_QUEST_LOG_SIZE,
+        "Returning to the own Town Hall did not clear the obsolete alternate log entry");
     owner.CastSpell(&owner, legacy ? council.Offer : council.LegacyOffer, true);
     Require(!owner.IsActiveQuest(other), "The alternate council opened after the completed branch");
     Accept(owner, *leader, council.ShipwrightQuest);
@@ -215,7 +243,10 @@ void CheckCouncil()
     }
     CheckFaction(AllianceCouncil, true, true);
     CheckFaction(HordeCouncil, true, true);
-    std::cout << "PASS both native garrison councils and prior variants through the genuine faction shipwright offer\n";
+    if (std::getenv("LEGION_TANAAN_COUNCIL_CHOICE_BASELINE"))
+        std::cout << "EXPECTED COUNTERFACTUAL all four old saved alternate paths paid both council rewards\n";
+    else
+        std::cout << "PASS both native garrison councils and prior variants keep one reward and the faction shipwright offer\n";
 }
 }
 

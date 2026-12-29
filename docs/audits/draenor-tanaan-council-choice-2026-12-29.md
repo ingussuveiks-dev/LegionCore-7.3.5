@@ -1,0 +1,13 @@
+# To Tanaan! un War Council viena atlīdzība
+
+Lunarfall `To Tanaan!` (`40418`) un `War Council` (`38253`) pieņem Varian Wrynn. Frostwall `To Tanaan!` (`40417`) un `War Council` (`38567`) pieņem Vol’jin. Abas vienas frakcijas versijas ved uz tās `We Need a Shipwright` (`38257` vai `38568`). Darba datubāzē `2026_12_19_48_tanaan_council.sql` ir `RELEASED` ar SHA-1 `4B5582DC740ED79F1B522C1BA4FD7F5232C0B166`.
+
+Iepriekšējā būve atļāva tikai vienas versijas piedāvājumu. Ja no agrākas būves žurnālā bija saglabājušās abas pabeigtās versijas, abas vēl varēja nodot. Kontrolpārbaudē saņemtas abas atlīdzības visos četros frakcijas un sākotnēji izvēlētās versijas gadījumos. Labojums pārbauda otras versijas atlīdzības ierakstu arī nodošanā. Izvēloties jebkuru no abām aktīvajām versijām, serveris tajā pašā saglabāšanā noņem otru aktīvo ierakstu. Ja abi ieraksti palikuši no agrāka saglabājuma, jau nodotā versija liedz otru atlīdzību, un atgriežoties sava garnizona rātsnamā žurnāls tiek sakārtots. Iepriekš saņemtās atlīdzības paliek kvesta vēsturē.
+
+Atkārtoti pārbaudīts 100. līmeņa nosacījums, nepiederošs apmeklētājs, iestrēdzis piedāvājuma auras stāvoklis, abas versijas katrai frakcijai, nodošana pie frakcijas vadītāja un `We Need a Shipwright` pieņemšana. Privātajā datubāzē katram no četriem testa tēliem palika viens ievada atlīdzības ieraksts. Aktīvu ievada rindu vairs nebija. Atkārtoti izturēta `My Garona` atlīdzības saglabāšanas un ielādes pārbaude. Pēc pārbaudēm dzēsti sintētiskie kvesta un garnizona ieraksti. Klientā vēl jāpārbauda piedāvājuma un žurnāla attēlojums.
+
+Izvietots `build-extractors/bin/Release/worldserver.exe` ar SHA-256 `21602AC5591A76F73CFA469EE80542FAC4D2AFC6B917B6976594466358F2A575`, kamēr spēles serveris bija apturēts. Izpildfailā pārbaudīta atlīdzības un apgabala apstrāde no pārbūvētā `Player.obj` (`83E6C344C2613C212DEDC2A234C450715BD2F01F198E72EE0CBEBAB336977697`). Kompilators ievietoja žurnāla tīrīšanas izsaukumus tieši apgabala apstrādes funkcijā, un pārbaude apstiprināja gan kvesta noņemšanu, gan vietas atbrīvošanu žurnālā.
+
+Izvietotais serveris sasniedza gatavību un korekti apturējās ar izejas kodu `0`. Pārbaudēs un palaišanā nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai ierakstu `DBErrors.log`.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-29-tanaan-council-choice` pārbaudītas 115 datnes. Saraksta `diagnostics-manifest.csv` SHA-256 ir `2FCBA8B4E8F8F96C6403E5D42FA630F4341DEF0BC64EE02856461D4EB863C81C`. Izdzēsti desmit lieki testa būves un vecākās atrites kopijas faili, kopā 494 969 989 baiti. Saraksta `deleted-build-files.csv` SHA-256 ir `624682545931D1C2C5DCAE1EEAABCC05585734B8B48A6DFFEFBC7C332718C54E`. Saglabātas abas jaunākās atrites kopijas un pēdējai saistīšanai nepieciešamie objekti.
