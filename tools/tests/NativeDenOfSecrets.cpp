@@ -128,7 +128,11 @@ bool LootOrb(LootPlayer& player, GameObject& orb)
     request.Loot.emplace_back(loot->GetGUID(), item->LootListID);
     player.GetSession()->HandleAutostoreLootItemOpcode(request);
     if (player.GetLootGUID() == orb.GetGUID())
-        player.GetSession()->DoLootRelease(orb.GetGUID());
+    {
+        WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+        release.Unit = orb.GetGUID();
+        player.GetSession()->HandleLootRelease(release);
+    }
     return true;
 }
 
@@ -209,28 +213,53 @@ void CheckDen()
     MoveVisitor(den, outsider, EntryPoint);
     entrance->Update(100);
     Require(!alliance.GetQuestObjectiveData(OrbQuest, DenDiscovered) && !outsider.IsActiveQuest(ShadowWar), "The surface or an outsider triggered the Den quests");
-    for (auto* player : {&alliance, &member, &horde})
+    for (auto* player : {&alliance, &horde})
         MoveVisitor(den, *player, EntryPoint);
     entrance->Update(100);
     entrance->Update(100);
-    for (auto* player : {&alliance, &member, &horde})
+    for (auto* player : {&alliance, &horde})
         Require(player->GetQuestObjectiveData(OrbQuest, DenDiscovered) == 1 && player->IsActiveQuest(ShadowWar),
             "The native spell did not record the Den and start the optional quest exactly once");
 
     MoveVisitor(den, alliance, OrbPoint);
     MoveVisitor(den, horde, OrbPoint);
+    MoveVisitor(den, member, OrbPoint);
     MoveVisitor(den, outsider, OrbPoint);
     auto* orb = den.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, OrbEntry, OrbSpawn));
     Require(orb && orb->isSpawned() && orb->IsPersonal() && orb->GetGOInfo()->GetLockId() == OrbLock && orb->GetGOInfo()->GetLootId() == OrbEntry,
         "The original Orb of Dominion chest or lock is missing");
     orb->Update(6000);
     Require(!LootOrb(outsider, *orb) && !outsider.HasItemCount(OrbItem), "An unquested visitor looted the Orb");
+    Require(!LootOrb(member, *orb) && !member.HasItemCount(OrbItem) && !member.GetQuestObjectiveData(OrbQuest, DenDiscovered),
+        "The chest gave a player the Orb before the discovery event");
+
     FillCoinBags(horde);
-    Require(LootOrb(horde, *orb) && !horde.HasItemCount(OrbItem) && horde.GetQuestStatus(OrbQuest) == QUEST_STATUS_INCOMPLETE,
-        "A full backpack lost the Orb attempt or bypassed native item storage");
+    ItemPosCountVec destinations;
+    Require(horde.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, OrbItem, 1) == EQUIP_ERR_INV_FULL,
+        "The Horde player still has room to store the Orb");
+    for (unsigned attempt = 0; attempt < 2; ++attempt)
+    {
+        Require(LootOrb(horde, *orb) && !horde.HasItemCount(OrbItem) && horde.GetQuestStatus(OrbQuest) == QUEST_STATUS_INCOMPLETE,
+            "A full backpack lost the Orb attempt or bypassed native item storage");
+        auto* pending = horde.GetPersonalLoot(orb->GetGUID());
+        Require(pending && !pending->isOpen && !pending->isLooted() && horde.GetLootGUID().IsEmpty(),
+            "Closing the loot window consumed the pending personal Orb");
+    }
     Require(LootOrb(alliance, *orb) && alliance.GetItemCount(OrbItem) == 1 && !LootOrb(alliance, *orb), "The Alliance picker did not receive exactly one Orb");
-    horde.DestroyItemCount(25, horde.GetItemCount(25), true);
-    Require(LootOrb(horde, *orb) && horde.GetItemCount(OrbItem) == 1, "A different player or full backpack consumed the Horde picker’s Orb");
+
+    MoveVisitor(den, horde, Surface);
+    entrance->Update(100);
+    MoveVisitor(den, horde, EntryPoint);
+    MoveVisitor(den, member, EntryPoint);
+    entrance->Update(100);
+    Require(horde.GetQuestObjectiveData(OrbQuest, DenDiscovered) == 1 && member.GetQuestObjectiveData(OrbQuest, DenDiscovered) == 1 &&
+        member.IsActiveQuest(ShadowWar), "Returning to the Den lost or duplicated discovery credit");
+    MoveVisitor(den, horde, OrbPoint);
+    auto* filler = horde.GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START);
+    Require(filler && filler->GetEntry() == 25, "The first backpack slot must hold a filler item");
+    horde.DestroyItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, true);
+    Require(LootOrb(horde, *orb) && horde.GetItemCount(OrbItem) == 1 && !LootOrb(horde, *orb),
+        "The Horde picker did not receive exactly one Orb after freeing one slot and returning to the chest");
 
     {
         TestParty group(alliance, member, 37835);
@@ -262,7 +291,7 @@ void CheckDen()
         Require(player->IsActiveQuest(BreakingBadness), "Khadgar did not offer Breaking Badness after the Orb reward");
     }
     Reward(alliance, *khadgar, ShadowWar);
-    std::cout << "PASS Den of Secrets discovery, optional native group kills, personal Orb, full bags and Khadgar follow-up\n";
+    std::cout << "PASS Den of Secrets discovery and re-entry, personal Orb after two full-bag retries, native group kills and Khadgar follow-up\n";
 }
 }
 
