@@ -84,8 +84,15 @@ void LoadObstacleCourse(char const* update)
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps, parents);
 }
 
-void UseDocument(LootPlayer& player, GameObject const& document)
+void UseDocument(LootPlayer& player, GameObject const& document, bool reportUse = false)
 {
+    if (reportUse)
+    {
+        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
+        report.Guid = document.GetGUID();
+        player.GetSession()->HandleGameobjectReportUse(report);
+        return;
+    }
     WorldPackets::GameObject::GameObjectUse use{WorldPacket(CMSG_GAME_OBJ_USE)};
     use.Guid = document.GetGUID();
     player.GetSession()->HandleGameObjectUse(use);
@@ -93,6 +100,7 @@ void UseDocument(LootPlayer& player, GameObject const& document)
 
 void CheckCourse(Course const& route, bool horde)
 {
+    bool const baseline = std::getenv("LEGION_TANAAN_DOCUMENTS_BASELINE") != nullptr;
     Map mainland(DraenorMap, 348, 0, DIFFICULTY_NONE);
     Map jungle(JungleMap, 348, 0, DIFFICULTY_NONE);
     auto& maps = sMapMgr->*Access(DockReturnMapsTag{});
@@ -111,7 +119,8 @@ void CheckCourse(Course const& route, bool horde)
     auto* scout = jungle.GetCreature(ObjectGuid::Create<HighGuid::Creature>(JungleMap, route.Scout, route.ScoutSpawn));
     auto* letter = jungle.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(JungleMap, KilroggLetter, LetterSpawn));
     auto* journal = jungle.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(JungleMap, MagrilJournal, JournalSpawn));
-    Require(captain && scout && letter && journal && captain->hasQuest(route.Quest) && scout->hasInvolvedQuest(route.Quest) && scout->hasQuest(route.FollowUp),
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(captain && scout && letter && journal && quest && captain->hasQuest(route.Quest) && scout->hasInvolvedQuest(route.Quest) && scout->hasQuest(route.FollowUp),
         "The existing course actors, exact documents and follow-up are required");
 
     uint32 const character = 360591 + uint32(horde) * 2;
@@ -123,10 +132,11 @@ void CheckCourse(Course const& route, bool horde)
         player->SetLevel(100);
         player->GetSession()->SetServerControlledPlayer();
         player->GetAchievementMgr()->CheckAllAchievementCriteria(player);
+        Require(!player->CanTakeQuest(quest, false), "The course opened before the faction's invasion reward");
         player->SetRewardedQuest(route.Invasion);
         PortToDock(*player, jungle, Landing);
         player->Update(100);
-        if (!std::getenv("LEGION_TANAAN_DOCUMENTS_BASELINE"))
+        if (!baseline)
         {
             MoveVisitor(jungle, *player, LetterPosition);
             UseDocument(*player, *letter);
@@ -137,36 +147,67 @@ void CheckCourse(Course const& route, bool horde)
         }
         Accept(*player, *captain, route.Quest);
         Require(player->GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE, "The native landing captain did not offer the original course after Invasion");
+        if (!baseline)
+        {
+            UseDocument(*player, *letter);
+            UseDocument(*player, *journal, true);
+            Require(!player->GetQuestObjectiveData(route.Quest, KilroggLetter) && !player->GetQuestObjectiveData(route.Quest, MagrilJournal),
+                "A document read outside interaction range credited the course");
+        }
     }
 
     for (auto* player : {&runner, &companion})
     {
-        MoveVisitor(jungle, *player, LetterPosition);
-        UseDocument(*player, *letter);
-        UseDocument(*player, *letter);
-        std::cout << "POINT " << route.Quest << " player " << player->GetGUIDLow() << " letter "
-            << player->GetQuestObjectiveData(route.Quest, KilroggLetter) << " shared in-use "
-            << letter->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) << std::endl;
-        if (std::getenv("LEGION_TANAAN_DOCUMENTS_BASELINE") && player == &companion)
+        bool const journalFirst = !baseline && player == &companion;
+        auto* first = journalFirst ? journal : letter;
+        auto* second = journalFirst ? letter : journal;
+        Position const& firstPosition = journalFirst ? JournalPosition : LetterPosition;
+        Position const& secondPosition = journalFirst ? LetterPosition : JournalPosition;
+        MoveVisitor(jungle, *player, firstPosition);
+        UseDocument(*player, *first);
+        UseDocument(*player, *first, !baseline);
+        if (baseline && player == &companion)
         {
             Require(!player->GetQuestObjectiveData(route.Quest, KilroggLetter) && letter->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE),
                 "The stock letter was not blocked by the first reader's shared in-use state");
             std::cout << "EXPECTED COUNTERFACTUAL another player cannot read the active shared letter " << route.Quest << '\n';
             return;
         }
-        Require(player->GetQuestObjectiveData(route.Quest, KilroggLetter) == 1 &&
-            !player->GetQuestObjectiveData(route.Quest, MagrilJournal) && player->GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
-            "The real letter must credit only its own objective once per eligible player");
-        MoveVisitor(jungle, *player, JournalPosition);
-        UseDocument(*player, *journal);
-        Require(player->GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(route.Quest, MagrilJournal) == 1,
+        Require(player->GetQuestObjectiveData(route.Quest, first->GetEntry()) == 1 &&
+            !player->GetQuestObjectiveData(route.Quest, second->GetEntry()) && player->GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE &&
+            !player->CanRewardQuest(quest, false), "One document must credit its own objective once and leave the course incomplete");
+
+        if (!baseline && player == &runner)
+        {
+            WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+            abandon.Entry = player->FindQuestSlot(route.Quest);
+            player->GetSession()->HandleQuestLogRemoveQuest(abandon);
+            MoveVisitor(jungle, *player, Landing);
+            player->Update(100);
+            Accept(*player, *captain, route.Quest);
+            Require(player->GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE &&
+                !player->GetQuestObjectiveData(route.Quest, KilroggLetter) && !player->GetQuestObjectiveData(route.Quest, MagrilJournal),
+                "The new course attempt retained a document from the abandoned quest");
+            MoveVisitor(jungle, *player, firstPosition);
+            UseDocument(*player, *first, true);
+            Require(player->GetQuestObjectiveData(route.Quest, first->GetEntry()) == 1, "The new attempt could not read the original document again");
+        }
+
+        MoveVisitor(jungle, *player, secondPosition);
+        UseDocument(*player, *second, !baseline);
+        if (!baseline)
+            UseDocument(*player, *second);
+        Require(player->GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(route.Quest, KilroggLetter) == 1 &&
+            player->GetQuestObjectiveData(route.Quest, MagrilJournal) == 1,
             "The second native document did not complete the active course");
+        Require(baseline || (!letter->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE) && !journal->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE)),
+            "Reading left a shared document locked for the next eligible player");
         MoveVisitor(jungle, *player, route.ScoutPosition);
         player->Update(100);
         TurnInCouncil(*player, *scout, route.Quest);
         Require(player->GetQuestRewardStatus(route.Quest) && !player->IsActiveQuest(route.Quest), "The phased scout did not accept the completed native course");
     }
-    std::cout << "PASS Native Obstacle Course two players, both original documents, single credits and phased scout reward " << route.Quest << std::endl;
+    std::cout << "PASS Obstacle Course both document orders, both interaction packets, clean retry and phased scout reward " << route.Quest << std::endl;
 }
 
 void CheckObstacleCourse()
