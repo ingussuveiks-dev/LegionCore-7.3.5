@@ -3,6 +3,7 @@
 
 #include "BladefuryInfiltration.h"
 #include "CombatAI.h"
+#include <mutex>
 
 namespace BladefuryInfiltration
 {
@@ -427,30 +428,71 @@ class player_bladefury_infiltration : public PlayerScript
 public:
     player_bladefury_infiltration() : PlayerScript("player_bladefury_infiltration") { }
 
-    void OnUpdateZone(Player* player, uint32, uint32 area) override
-    {
-        if (area == Compound && IsAttempt(*player) && IsGrounded(*player) &&
-            (AtEntry(*player) || HasObjective(*player, Infiltrated)) && !FindGuide(*player))
-            player->CastSpell(player, Cover, true);
-    }
-
     void OnMapChanged(Player* player) override
     {
         if (player->GetMapId() != MapId)
+        {
             player->RemoveAurasDueToSpell(Cover, player->GetGUID());
+            ClearRecovery(*player);
+        }
     }
 
     void OnUpdate(Player* player, uint32) override
     {
-        if (player->HasAura(Cover, player->GetGUID()) && !FindGuide(*player))
-            player->RemoveAurasDueToSpell(Cover, player->GetGUID());
+        if (player->HasAura(Cover, player->GetGUID()))
+        {
+            if (!FindGuide(*player))
+                player->RemoveAurasDueToSpell(Cover, player->GetGUID());
+            else if (player->GetCurrentAreaID() == Compound)
+                return;
+        }
+
+        if (!IsAttempt(*player))
+            return;
+
+        // Moving between areas in Talador does not always dispatch OnUpdateZone.
+        // Wait for the cached area used by the native spell to agree with the position.
+        if (player->GetCurrentAreaID() != Compound || player->GetAreaId() != Compound)
+        {
+            ClearRecovery(*player);
+            return;
+        }
+        if (!IsGrounded(*player) || !player->CanContact() || player->HasPendingTeleport() || player->isWatchingMovie() ||
+            (!AtEntry(*player) && !HasObjective(*player, Infiltrated)) || FindGuide(*player))
+            return;
+
+        auto const attempt = player->GetQuestCancellationReceipt(Quest);
+        if (!attempt)
+            return;
+        {
+            std::lock_guard lock(_recoveryLock);
+            auto& previous = _recoveredAtVisit[player->GetGUID()];
+            if (previous.lock() == attempt)
+                return;
+            previous = attempt;
+        }
+
+        if (SpellCastResult const cast = player->CastSpell(player, Cover, true); cast != SPELL_CAST_OK)
+            TC_LOG_WARN("quest", "Bladefury infiltration: cover recovery cast failed for %s with result %u",
+                player->GetGUID().ToString().c_str(), unsigned(cast));
     }
 
     void OnBeforeLogout(Player* player) override
     {
         if (auto* guide = FindGuideAI(*player))
             guide->Cleanup(player);
+        ClearRecovery(*player);
     }
+
+private:
+    void ClearRecovery(Player const& player)
+    {
+        std::lock_guard lock(_recoveryLock);
+        _recoveredAtVisit.erase(player.GetGUID());
+    }
+
+    std::mutex _recoveryLock;
+    std::unordered_map<ObjectGuid, std::weak_ptr<QuestCancellationReceipt const>> _recoveredAtVisit;
 };
 
 class spell_bladefury_cover : public SpellScript

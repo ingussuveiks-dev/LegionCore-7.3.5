@@ -194,6 +194,38 @@ void CheckInsideJob()
     Open(orc, *scout);
     Require(Route::FindGuide(orc) && orc.HasAura(CoverSpell), "Khadgar did not allow a genuine retry after a finished alarm");
 
+    sScriptMgr->OnPlayerBeforeLogout(&orc);
+    Require(!Route::FindGuide(orc) && !orc.HasAura(CoverSpell) && orc.GetQuestObjectiveData(InsideJob, Route::Infiltrated) == 1,
+        "Logout did not retire the private guide while preserving genuine entry credit");
+    map.RemoveAllObjectsInRemoveList();
+    Require(orc.GetCurrentAreaID() == scout->GetAreaId(), "The recovered player must start at the actual camp");
+    map.PlayerRelocation(&orc, Entry.GetPositionX(), Entry.GetPositionY(), Entry.GetPositionZ(), Entry.GetOrientation());
+    uint32 entryZone, entryArea;
+    orc.GetZoneAndAreaId(entryZone, entryArea);
+    Require(entryZone == orc.GetCurrentZoneID() && entryArea == Route::Compound && entryArea != orc.GetCurrentAreaID(),
+        "The fixture must exercise an area-only transition in Talador");
+    sScriptMgr->OnUpdate(&orc, 1000);
+    Require(!Route::FindGuide(orc) && !orc.HasAura(CoverSpell), "Cover recovery ran before the native area cache was updated");
+    orc.UpdateArea(entryArea);
+    orc.AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
+    sScriptMgr->OnUpdate(&orc, 1000);
+    Require(!Route::FindGuide(orc) && !orc.HasAura(CoverSpell), "An airborne player resumed the infiltration");
+    orc.RemoveUnitMovementFlag(MOVEMENTFLAG_FLYING);
+    sScriptMgr->OnUpdate(&orc, 1000);
+    if (std::getenv("LEGION_BLADEFURY_RECOVERY_BASELINE"))
+    {
+        Require(!Route::FindGuide(orc) && !orc.HasAura(CoverSpell), "The old build unexpectedly recovered cover on area-only re-entry");
+        std::cout << "EXPECTED COUNTERFACTUAL re-entry into the compound in the same zone stranded an active quest without Garona or cover\n";
+        return;
+    }
+    Require(Route::FindGuide(orc) && orc.HasAura(CoverSpell) && orc.GetQuestObjectiveData(InsideJob, Route::Infiltrated) == 1 &&
+        !orc.GetQuestObjectiveData(InsideJob, Route::Intel) && !orc.GetQuestObjectiveData(InsideJob, Route::HidingSpot),
+        "Grounded area-only re-entry did not restore Garona and cover without synthesizing objectives");
+    auto const recoveredGuide = Route::FindGuide(orc)->GetGUID();
+    sScriptMgr->OnUpdate(&orc, 1000);
+    Require(Route::FindGuide(orc) && Route::FindGuide(orc)->GetGUID() == recoveredGuide && !Route::FindGuide(visitor),
+        "Repeating recovery replaced the owned guide or gave the visitor a guide");
+
     map.LoadGrid(IntelFloor.GetPositionX(), IntelFloor.GetPositionY());
     map.LoadGrid(HidingFloor.GetPositionX(), HidingFloor.GetPositionY());
     auto* intel = map.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(MapId, Route::Intel, IntelSpawn));
