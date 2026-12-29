@@ -13,6 +13,7 @@ namespace
 constexpr uint32 IronDocks = 7520, ChargeChest = 240517, DetonatorChest = 240518;
 constexpr uint32 ChargeItem = 122515, DetonatorItem = 122516;
 constexpr uint32 AllianceQuest = 38254, HordeQuest = 38570;
+constexpr uint32 SpareDetonatorSpawn = 117213;
 
 struct Derailment
 {
@@ -26,7 +27,7 @@ void LoadDerailment()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(301378,301077,11039621,11039618)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(117215,117218,117222,25145618)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid IN(117213,117215,117218,117222,25145618)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_template SELECT * FROM legion_world.gameobject_template WHERE entry IN(240517,240518)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry IN(240517,240518)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38254,38255,38570,38571)");
@@ -107,14 +108,40 @@ void TakeSupply(LootPlayer& player, WorldPackets::Loot::LootRequest const& slot)
     player.GetSession()->HandleAutostoreLootItemOpcode(request);
 }
 
+void ReleaseSupply(LootPlayer& player, GameObject const& chest)
+{
+    if (player.GetLootGUID() != chest.GetGUID())
+        return;
+    WorldPackets::Loot::LootRelease release{WorldPacket(CMSG_LOOT_RELEASE)};
+    release.Unit = chest.GetGUID();
+    player.GetSession()->HandleLootRelease(release);
+}
+
 bool Collect(LootPlayer& player, GameObject& chest, uint32 itemId)
 {
     auto const slot = OpenSupply(player, chest, itemId);
     if (slot)
         TakeSupply(player, *slot);
-    if (player.GetLootGUID() == chest.GetGUID())
-        player.GetSession()->DoLootRelease(chest.GetGUID());
+    ReleaseSupply(player, chest);
     return slot.has_value();
+}
+
+void RetryFullBackpack(LootPlayer& player, GameObject& chest, uint32 itemId)
+{
+    FillCoinBags(player);
+    ItemPosCountVec destinations;
+    Require(player.CanStoreNewItem(NULL_BAG, NULL_SLOT, destinations, itemId, 1) == EQUIP_ERR_INV_FULL,
+        "The real supply must not fit in the full backpack");
+    Require(Collect(player, chest, itemId) && !player.HasItemCount(itemId) && player.GetLootGUID().IsEmpty(),
+        "The full backpack did not exercise the native loot offer and release");
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        if (auto* filler = player.GetItemByPos(INVENTORY_SLOT_BAG_0, slot); filler && filler->GetEntry() == 25)
+        {
+            player.DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
+            return;
+        }
+    throw std::runtime_error("The full backpack did not contain a removable filler item");
 }
 
 void DockPosition(Map& map, LootPlayer& player, Position const& point)
@@ -136,7 +163,7 @@ GameObject& AtChest(Map& map, LootPlayer& player, uint32 entry, uint32 spawn)
     return *chest;
 }
 
-void CheckDerailment(Derailment const& route, LootPlayer& player, LootPlayer& observer, bool fullBags)
+void CheckDerailment(Derailment const& route, LootPlayer& player, LootPlayer& observer)
 {
     Map& map = *player.GetMap();
     auto const* start = sObjectMgr->GetCreatureData(route.StarterSpawn);
@@ -153,7 +180,7 @@ void CheckDerailment(Derailment const& route, LootPlayer& player, LootPlayer& ob
     auto& charges = AtChest(map, player, ChargeChest, route.Charges);
     DockPosition(map, observer, charges.GetPosition());
     Require(!Collect(observer, charges, ChargeItem) && !observer.HasItemCount(ChargeItem), "A visitor could collect a quest supply");
-    if (!fullBags)
+    if (route.Quest == AllianceQuest)
     {
         auto staleRequest = OpenSupply(player, charges, ChargeItem);
         Require(staleRequest.has_value(), "The abandon case requires a real pending loot request");
@@ -164,29 +191,31 @@ void CheckDerailment(Derailment const& route, LootPlayer& player, LootPlayer& ob
         player.GetSession()->HandleQuestLogRemoveQuest(abandon);
         TakeSupply(player, *staleRequest);
         Require(!player.HasItemCount(ChargeItem), "A stale loot packet delivered supplies after abandonment");
-        if (player.GetLootGUID() == charges.GetGUID())
-            player.GetSession()->DoLootRelease(charges.GetGUID());
+        ReleaseSupply(player, charges);
         DockPosition(map, player, giver->GetPosition());
         Accept(player, *giver, route.Quest);
         Require(player.IsActiveQuest(route.Quest), "The original contact did not allow a fresh attempt");
         AtChest(map, player, ChargeChest, route.Charges);
     }
-    if (fullBags)
-    {
-        FillCoinBags(player);
-        Require(Collect(player, charges, ChargeItem) && !player.HasItemCount(ChargeItem), "The full-bag case did not exercise the native loot offer");
-        player.DestroyItemCount(25, player.GetItemCount(25), true);
-    }
+    RetryFullBackpack(player, charges, ChargeItem);
     Require(Collect(player, charges, ChargeItem) && player.GetItemCount(ChargeItem) == 1, "The real charges were not stored exactly once");
     Require(!Collect(player, charges, ChargeItem) && player.GetItemCount(ChargeItem) == 1, "Reopening duplicated a stored supply");
     auto& detonator = AtChest(map, player, DetonatorChest, route.Detonator);
-    if (!fullBags)
+    if (route.Quest == AllianceQuest)
     {
         player.AddPlayerLootCooldown(detonator.GetEntry(), detonator.GetGUIDLow(), TYPE_GO, false);
         Require(player.IsPlayerLootCooldown(detonator.GetEntry(), TYPE_GO), "A legacy cooldown must be present in the recovery case");
     }
+    RetryFullBackpack(player, detonator, DetonatorItem);
     Require(Collect(player, detonator, DetonatorItem) && player.GetItemCount(DetonatorItem) == 1 &&
         player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The real detonator did not complete the two supply objectives");
+
+    player.DestroyItemCount(DetonatorItem, 1, true);
+    Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && !player.HasItemCount(DetonatorItem),
+        "Discarding the required detonator did not reopen its objective");
+    auto& replacement = AtChest(map, player, DetonatorChest, route.Quest == HordeQuest ? SpareDetonatorSpawn : route.Detonator);
+    Require(Collect(player, replacement, DetonatorItem) && player.GetItemCount(ChargeItem) == 1 && player.GetItemCount(DetonatorItem) == 1 &&
+        player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE, "The actual chest did not replace a discarded detonator");
 
     auto const* contact = sObjectMgr->GetCreatureData(route.EnderSpawn);
     Require(contact && contact->id == route.EnderEntry, "The native track-side receiver is missing");
@@ -218,9 +247,9 @@ void CheckBothRoutes()
         PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
         player->SetLevel(100);
     }
-    CheckDerailment(AllianceDerailment, alliance, observer, false);
-    CheckDerailment(HordeDerailment, horde, observer, true);
-    std::cout << "PASS both native Derailment quests through the real supplies, receiver, and The Train Gang offer\n";
+    CheckDerailment(AllianceDerailment, alliance, observer);
+    CheckDerailment(HordeDerailment, horde, observer);
+    std::cout << "PASS both native Derailment quests through both full-backpack retries, replacement supplies, receiver and The Train Gang offer\n";
 }
 }
 
