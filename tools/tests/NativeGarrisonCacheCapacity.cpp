@@ -17,6 +17,13 @@ struct GarrisonCacheClockTag
 };
 template struct FixtureAccess<GarrisonCacheClockTag, &Garrison::_lastResTaken>;
 
+struct GarrisonCacheLoadRewardsTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(GarrisonCacheLoadRewardsTag);
+};
+template struct FixtureAccess<GarrisonCacheLoadRewardsTag, &Player::_LoadQuestStatusRewarded>;
+
 namespace
 {
 struct CacheRoute
@@ -29,7 +36,7 @@ CacheRoute const AllianceCache{1159, 236916, 106902, 38445, 37935, {1946.55f, 29
 CacheRoute const HordeCache{1153, 237191, 106735, 37935, 38445, {5593.19f, 4589.77f, 136.62f}};
 
 constexpr uint32 TradeAgreement = 128294, TradeSpell = 189205, TradeTracker = 37485;
-enum class Receipt { None, Complete, Opposite, Rewarded, Trade };
+enum class Receipt { None, Complete, Opposite, Rewarded, Trade, LoadedAssault };
 
 void LoadCacheData()
 {
@@ -104,9 +111,30 @@ void UseTradeAgreement(LootPlayer& player)
         "Using the real trade item must consume it and record its native hidden reward");
 }
 
+void LoadAssaultReward(LootPlayer& player, CacheRoute const& route)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_QUESTSTATUSREW);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    PreparedQueryResult rewards;
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
+        [&](PreparedQueryResult rows) { rewards = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out loading the isolated Assault Base reward");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    Require(bool(rewards), "Run the matching native Assault Base test in this fixture before the cache check");
+    (player.*Access(GarrisonCacheLoadRewardsTag{}))(std::move(rewards));
+    Require(player.GetQuestRewardStatus(route.AssaultQuest) && !player.GetQuestRewardStatus(route.OppositeQuest) &&
+        !player.GetQuestRewardStatus(TradeTracker), "The cache check requires a saved reward from the same faction and no Trade Agreement");
+}
+
 void CheckCache(CacheRoute const& route, bool horde, Receipt receipt, uint32 expected, uint32 elapsed)
 {
-    uint32 const character = 360605 + uint32(horde) * 5 + uint32(receipt);
+    // The loaded reward mode uses the character IDs from NativeTanaanAssaultBase.
+    uint32 const character = receipt == Receipt::LoadedAssault ? 360600 + uint32(horde) : 360605 + uint32(horde) * 5 + uint32(receipt);
     MapInstanced parent(route.MapId, 0);
     GarrisonMap home(route.MapId, 0, character, &parent, ObjectGuid::Create<HighGuid::Player>(character));
     LootPlayer player(KeepSession(home, "Garrison cache owner"), home, character, route.Approach);
@@ -114,7 +142,9 @@ void CheckCache(CacheRoute const& route, bool horde, Receipt receipt, uint32 exp
     player.SetLevel(100);
     player.GetSession()->SetServerControlledPlayer();
     OwnSite(player, route.MapId);
-    if (receipt == Receipt::Rewarded)
+    if (receipt == Receipt::LoadedAssault)
+        LoadAssaultReward(player, route);
+    else if (receipt == Receipt::Rewarded)
         player.SetRewardedQuest(route.AssaultQuest);
     else if (receipt == Receipt::Opposite)
         player.SetRewardedQuest(route.OppositeQuest);
@@ -137,6 +167,7 @@ void CheckCache(CacheRoute const& route, bool horde, Receipt receipt, uint32 exp
     Garrison* garrison = player.GetGarrison();
     Require(garrison && garrison->GetResNumber() == 50, "The existing first cache collection remains 50");
     garrison->*Access(GarrisonCacheClockTag{}) = uint32(GameTime::GetGameTime()) - elapsed * 10 * MINUTE;
+    Require(garrison->GetResNumber() == expected, "The native stored resource count did not match the applicable cache limit");
     uint32 const initial = player.GetCurrency(CURRENCY_TYPE_GARRISON_RESOURCES);
     UseDocument(player, *cache);
     player.Update(100);
@@ -153,6 +184,7 @@ void CheckGarrisonCaches()
 {
     LoadCacheData();
     bool const baseline = std::getenv("LEGION_GARRISON_CACHE_BASELINE") != nullptr;
+    bool const savedReward = !baseline && std::getenv("LEGION_GARRISON_CACHE_RELOAD_ASSAULT_REWARD") != nullptr;
     for (auto const* route : {&AllianceCache, &HordeCache})
     {
         bool const horde = route == &HordeCache;
@@ -165,6 +197,12 @@ void CheckGarrisonCaches()
         {
             CheckCache(*route, horde, Receipt::Opposite, 750, 900);
             CheckCache(*route, horde, Receipt::Rewarded, 645, 645);
+        }
+        if (savedReward)
+        {
+            for (uint32 accrued : {749u, 750u, 751u, 900u})
+                CheckCache(*route, horde, Receipt::LoadedAssault, std::min(accrued, 750u), accrued);
+            std::cout << "PASS reloaded Assault Base reward caps the original cache at 750 on map " << route->MapId << std::endl;
         }
         std::cout << (baseline ? "EXPECTED COUNTERFACTUAL the native cache remains capped at 500 after Assault Base "
             : "PASS real garrison cache default, rewarded, partial, reset and duplicate-use paths ") << route->MapId << std::endl;
