@@ -3,9 +3,17 @@
 #undef FINAL_ASSAULT_NATIVE_SUPPORT_ONLY
 #include "SpellPackets.h"
 
+struct DryDockServerControlledTag
+{
+    using Type = bool WorldSession::*;
+    friend Type Access(DryDockServerControlledTag);
+};
+template struct FixtureAccess<DryDockServerControlledTag, &WorldSession::_serverControlledPlayer>;
+
 namespace
 {
 constexpr uint32 Oil = 1101, TransportBlueprint = 127268, ReadTransportBlueprint = 186231, DryDockRoark = 94429;
+constexpr uint32 OilReserve = 37, IntroOilReward = 300, BagFiller = 25;
 
 struct DryDock
 {
@@ -41,13 +49,15 @@ void LoadDryDocks()
         ;
     sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(38259,38574,39054,39082,39236,39241)");
     LoadBarrensQuests(sql.c_str(), 6);
-    auto links = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(39054,39082,39236,39241) AND PrevQuestID<>0");
-    Require(links && links->GetRowCount() == (update ? 4 : 2), "The introductory quest prerequisites did not load");
+    auto addons = WorldDatabase.Query("SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
+        "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,RequiredMinRepValue,RequiredMaxRepValue,ProvidedItemCount,SpecialFlags,RewardMailTitle "
+        "FROM quest_template_addon WHERE ID IN(39054,39082,39236,39241)");
+    Require(addons && addons->GetRowCount() == 4, "The dry dock quest addons did not load");
     do
     {
-        auto* row = links->Fetch();
-        const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(row[0].GetUInt32()))->prevQuests.push_back(row[1].GetUInt32());
-    } while (links->NextRow());
+        auto* row = addons->Fetch();
+        const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(row[0].GetUInt32()))->LoadQuestTemplateAddon(row);
+    } while (addons->NextRow());
 
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadTrinityStrings();
@@ -81,6 +91,22 @@ void LoadDryDocks()
     vmap.setEnableLineOfSightCalc(true);
     vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps, parents);
+}
+
+uint16 FillBlueprintBackpack(LootPlayer& player)
+{
+    uint16 lastSlot = 0;
+    for (unsigned count = 0; count < 200; ++count)
+    {
+        ItemPosCountVec slots;
+        auto const result = player.CanStoreNewItem(NULL_BAG, NULL_SLOT, slots, BagFiller, 1);
+        if (result == EQUIP_ERR_INV_FULL && lastSlot)
+            return lastSlot;
+        Require(result == EQUIP_ERR_OK && !slots.empty() && player.StoreNewItem(slots, BagFiller, true),
+            "The native inventory filler failed");
+        lastSlot = slots.front().pos;
+    }
+    throw std::runtime_error("The dry dock fixture did not fill the backpack");
 }
 
 void CheckDryDock(DryDock const& route, DryDock const& other, bool horde)
@@ -126,25 +152,51 @@ void CheckDryDock(DryDock const& route, DryDock const& other, bool horde)
     Require(traveler.GetAchievementMgr()->CanUpdate(), "The native trial must enable the character's achievement criteria as login does");
     Require(!traveler.CanTakeQuest(introduction, false), "The introduction opened before the paid construction");
     GiveVerifiedShipyard(traveler, route.Yard);
+    Require(!traveler.CanTakeQuest(introduction, false), "The paid introduction opened outside its faction shipyard");
     traveler.GetSession()->SetServerControlledPlayer();
     PortToDock(traveler, dock, route.ForemanPos);
+    // The isolated map has no socket session queue. Restore normal reward persistence after the transfer.
+    (*traveler.GetSession()).*Access(DryDockServerControlledTag{}) = false;
     std::cout << "POINT arrived at foreman " << route.Intro << std::endl;
     Require(!traveler.CanTakeQuest(blueprint, false), "Roark's blueprint opened before the foreman's delivery");
     traveler.SetRewardedQuest(other.Intro);
     Require(!traveler.CanTakeQuest(sQuestDataStore->GetQuestTemplate(other.Plans), false), "The other faction's blueprint opened from the shared Roark");
+    traveler.ModifyCurrency(Oil, OilReserve * sDB2Manager.GetCurrencyPrecision(Oil));
     Accept(traveler, *foreman, route.Intro);
-    Require(traveler.GetQuestStatus(route.Intro) == QUEST_STATUS_COMPLETE && traveler.GetCurrency(Oil) == 0,
+    Require(traveler.GetQuestStatus(route.Intro) == QUEST_STATUS_COMPLETE && traveler.GetCurrency(Oil) == OilReserve,
         "The foreman did not start the objective-free visit or paid the oil before Roark");
     TurnInCouncil(traveler, *foreman, route.Intro);
-    Require(!traveler.GetQuestRewardStatus(route.Intro) && traveler.GetCurrency(Oil) == 0, "The offerer consumed the dry dock hand-in");
+    Require(!traveler.GetQuestRewardStatus(route.Intro) && traveler.GetCurrency(Oil) == OilReserve, "The offerer consumed the dry dock hand-in");
     MoveVisitor(dock, traveler, route.RoarkPos);
     TurnInCouncil(traveler, *roark, route.Intro);
     TurnInCouncil(traveler, *roark, route.Intro);
-    Require(traveler.GetQuestRewardStatus(route.Intro) && traveler.GetCurrency(Oil) == 300, "Roark did not award the native 300 Oil exactly once");
+    Require(traveler.GetQuestRewardStatus(route.Intro) && traveler.GetCurrency(Oil) == OilReserve + IntroOilReward,
+        "Roark did not add the native 300 Oil exactly once to the existing balance");
     std::cout << "POINT awarded 300 Oil " << route.Intro << std::endl;
+
+    uint16 const fillerSlot = FillBlueprintBackpack(traveler);
+    Accept(traveler, *roark, route.Plans);
+    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_NONE && !traveler.HasItemCount(TransportBlueprint),
+        "Full bags accepted Shipbuilding without delivering its blueprint");
+    traveler.DestroyItem(uint8(fillerSlot >> 8), uint8(fillerSlot & 0xFF), true);
     Accept(traveler, *roark, route.Plans);
     Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_INCOMPLETE && traveler.GetItemCount(TransportBlueprint) == 1,
         "The matching native Shipbuilding offer did not supply the actual blueprint item");
+    traveler.DestroyItemCount(BagFiller, traveler.GetItemCount(BagFiller), true);
+    TurnInCouncil(traveler, *roark, route.Plans);
+    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_INCOMPLETE && !traveler.GetQuestRewardStatus(route.Plans),
+        "Holding the unread blueprint completed Shipbuilding");
+
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = traveler.FindQuestSlot(route.Plans);
+    traveler.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_NONE && !traveler.HasItemCount(TransportBlueprint),
+        "Abandoning Shipbuilding left its unread blueprint in the bags");
+    Accept(traveler, *roark, route.Plans);
+    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_INCOMPLETE && traveler.GetItemCount(TransportBlueprint) == 1,
+        "The new Shipbuilding attempt did not provide one unread blueprint");
+    std::cout << "PASS full-bag Shipbuilding retry and unread blueprint replacement " << route.Plans << '\n';
+
     auto* item = traveler.GetItemByEntry(TransportBlueprint);
     Require(item && item->IsInWorld() && traveler.CanUseItem(item) == EQUIP_ERR_OK && traveler.GetUnitBeingMoved() == &traveler,
         "The native transport blueprint must be usable by the controlling owner");
@@ -159,10 +211,13 @@ void CheckDryDock(DryDock const& route, DryDock const& other, bool horde)
     traveler.GetSession()->HandleUseItemOpcode(use);
     for (uint32 elapsed = 0; elapsed < 4000 && traveler.GetQuestStatus(route.Plans) != QUEST_STATUS_COMPLETE; elapsed += 100)
         traveler.Update(100);
+    auto const& objective = blueprint->GetObjectives().front();
     std::cout << "POINT blueprint " << route.Plans << " status " << traveler.GetQuestStatus(route.Plans)
-        << " objective " << traveler.GetQuestObjectiveData(route.Plans, blueprint->GetObjectives().front().ObjectID)
+        << " objective " << traveler.GetQuestObjectiveData(route.Plans, objective.ObjectID)
         << " item " << traveler.GetItemCount(TransportBlueprint) << '\n';
-    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_COMPLETE && !traveler.GetItemCount(TransportBlueprint),
+    Require(traveler.GetQuestStatus(route.Plans) == QUEST_STATUS_COMPLETE && objective.Type == QUEST_OBJECTIVE_COMPLETE_CRITERIA_TREE &&
+        objective.ObjectID == (horde ? 43771 : 43994) && traveler.GetQuestObjectiveData(route.Plans, objective.ObjectID) == 1 &&
+        !traveler.HasItemCount(TransportBlueprint),
         "The original item use did not record the ship blueprint criteria and consume the document");
     TurnInCouncil(traveler, *roark, route.Plans);
     Require(traveler.GetQuestRewardStatus(route.Plans) && !traveler.IsActiveQuest(route.Plans), "Roark did not accept the learned blueprint");
