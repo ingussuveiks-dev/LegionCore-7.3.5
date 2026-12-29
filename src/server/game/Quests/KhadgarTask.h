@@ -53,4 +53,12 @@ constexpr bool RequiresPlaybackCompletion(uint32 scene)
 }
 }
 
+namespace HunterHunted
+{
+constexpr uint32 Quest = KhadgarTask::HunterHunted;
+constexpr uint32 FindTrail = 84938, TrackGarona = 84939, CornerGarona = 84940, DefeatGarona = 84941, CaptureGarona = 84942;
+
+TC_GAME_API bool HasAllObjectives(Player const& player);
+}
+
 #endif

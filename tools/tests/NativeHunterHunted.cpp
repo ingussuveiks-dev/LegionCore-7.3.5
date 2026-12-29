@@ -46,6 +46,96 @@ void HunterAccept(LootPlayer& player)
     Require(player.GetQuestStatus(Hunt) == QUEST_STATUS_INCOMPLETE, "Cordana did not accept Hunter: Hunted");
 }
 
+void RewardHunt(LootPlayer& player, Creature const& cordana)
+{
+    WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
+    reward.QuestGiverGUID = cordana.GetGUID();
+    reward.QuestID = Hunt;
+    player.GetSession()->HandleQuestGiverChooseReward(reward);
+}
+
+void CheckSavedHunt(Map& tower, bool baseline)
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char", "Hunt reload requires the private character schema");
+    auto occupied = CharacterDatabase.Query("SELECT "
+        "(SELECT COUNT(*) FROM character_queststatus WHERE guid BETWEEN 360064 AND 360069) + "
+        "(SELECT COUNT(*) FROM character_queststatus_objectives WHERE guid BETWEEN 360064 AND 360069)");
+    Require(occupied && !occupied->Fetch()[0].GetUInt64(), "Hunt reload IDs already have saved progress");
+    struct SavedRows
+    {
+        ~SavedRows()
+        {
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus_objectives WHERE guid BETWEEN 360064 AND 360069 AND quest=36006 AND account=0");
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus WHERE guid BETWEEN 360064 AND 360069 AND quest=36006 AND account=0");
+        }
+    } rows;
+
+    auto const* quest = sQuestDataStore->GetQuestTemplate(Hunt);
+    std::array<uint32, 6> const missingObjectives {FindTrail, TrackGarona, CornerGarona, DefeatGarona, CaptureGarona, 0};
+    Require(quest && quest->GetObjectives().size() == missingObjectives.size() - 1, "The five hunt objectives are missing");
+    uint32 guid = 360064;
+    for (uint32 missing : missingObjectives)
+    {
+        LootPlayer player(KeepSession(tower, "Saved Hunter: Hunted"), tower, guid++, Courtyard);
+        PrepareVisitor(player, RACE_HUMAN);
+        player.SetLevel(100);
+        player.SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        player.SetRewardedQuest(KhadgarTask::SecondScryingQuest);
+        CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus (guid,quest,status,timer,account) "
+            "VALUES (%u,36006,%u,0,0)", player.GetGUIDLow(), uint32(QUEST_STATUS_COMPLETE));
+        for (auto const& objective : quest->GetObjectives())
+        {
+            Require(objective.Amount == 1 && objective.StorageIndex >= 0, "A hunt objective changed amount or storage");
+            if (uint32(objective.ObjectID) != missing)
+                CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus_objectives (guid,quest,objective,data,account) "
+                    "VALUES (%u,36006,%d,1,0)", player.GetGUIDLow(), int32(objective.StorageIndex));
+        }
+        (player.*Access(LoadScryingStatusTag{}))(ReadSavedScrying(player, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        auto const slot = player.FindQuestSlot(Hunt);
+        Require(slot < MAX_QUEST_LOG_SIZE && bool(player.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE), "Saved hunt did not load");
+        (player.*Access(LoadScryingObjectivesTag{}))(ReadSavedScrying(player, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        bool const complete = baseline || !missing;
+        Require(player.GetQuestStatus(Hunt) == (complete ? QUEST_STATUS_COMPLETE : QUEST_STATUS_INCOMPLETE) &&
+            bool(player.GetQuestSlotState(slot) & QUEST_STATE_COMPLETE) == complete && player.CanRewardQuest(quest, false) == complete,
+            "Loaded hunt accepted a false completion or lost earned completion");
+        for (uint32 objective : missingObjectives)
+            if (objective)
+                Require(HunterCredit(player, objective) == (objective != missing), "Hunt reload changed a stored objective");
+        if (baseline)
+            continue;
+
+        WalkHunter(player, Courtyard);
+        Require(player.HasAura(Conclusion) == complete, "Cordana's conclusion did not match persisted hunt progress");
+        if (missing == FindTrail)
+        {
+            WalkHunter(player, FirstTrail);
+            Require(HunterCredit(player, FindTrail) && player.GetQuestStatus(Hunt) == QUEST_STATUS_COMPLETE,
+                "A later receipt blocked recovery of the missing trail");
+        }
+        if (missing == DefeatGarona)
+        {
+            WalkHunter(player, Cave);
+            auto* garona = PersonalHunterActor(player, Garona, Defeat);
+            Require(garona && garona->IsAlive(), "A later receipt blocked recovery of the missing cave fight");
+            player.DealDamage(garona, uint32(garona->GetHealth()));
+            for (unsigned step = 0; step < 15 && !HunterCredit(player, DefeatGarona); ++step)
+            {
+                garona->Unit::Update(100);
+                Tick(player, 100);
+            }
+            Require(HunterCredit(player, DefeatGarona) && garona->IsAlive() && player.GetQuestStatus(Hunt) == QUEST_STATUS_COMPLETE,
+                "Recovering the missing fight did not finish through the native surrender");
+        }
+        sScriptMgr->OnPlayerBeforeLogout(&player);
+    }
+
+    if (baseline)
+        std::cout << "EXPECTED COUNTERFACTUAL Cordana's reward validation accepted a saved hunt missing any one of the five objectives\n";
+    else
+        std::cout << "PASS saved hunts require all five objectives and resume at the missing trail or surrender\n";
+}
+
 void CheckHunterHunted()
 {
     auto const* introUpdate = std::getenv("LEGION_KHADGAR_TASK_UPDATE");
@@ -58,6 +148,14 @@ void CheckHunterHunted()
     auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
     auto const* touch = sQuestDataStore->GetQuestTemplate(Touch);
     Require(khadgar && touch && khadgar->hasQuest(Touch), "The original Khadgar upgrade offer is missing from the fixture");
+
+    if (hunterUpdate)
+    {
+        bool const baseline = std::getenv("LEGION_HUNTER_HUNTED_RECOVERY_BASELINE");
+        CheckSavedHunt(tower, baseline);
+        if (baseline)
+            return;
+    }
 
     LootPlayer alliance(KeepSession(tower, "Alliance Hunter: Hunted"), tower, 360061, Courtyard);
     LootPlayer horde(KeepSession(tower, "Horde Hunter: Hunted"), tower, 360062, Courtyard);
@@ -123,6 +221,15 @@ void CheckHunterHunted()
             WalkHunter(*player, Ambush);
             Require(!HunterCredit(*player, FindTrail) && !HunterCredit(*player, TrackGarona), "An abandoned trail finished on the new attempt");
             WalkHunter(*player, FirstTrail);
+
+            player->CompleteQuest(Hunt);
+            WalkHunter(*player, Courtyard);
+            auto* cordana = PersonalHunterActor(*player, KhadgarTask::Cordana, KhadgarTask::SecondScryingCleanup);
+            Require(cordana && !player->HasAura(Conclusion), "False completion started Cordana's conclusion");
+            RewardHunt(*player, *cordana);
+            Require(!player->GetQuestRewardStatus(Hunt) && !player->CanTakeQuest(touch, false) &&
+                player->GetQuestStatus(Hunt) == QUEST_STATUS_INCOMPLETE && HunterCredit(*player, FindTrail),
+                "Cordana did not reject and reopen a falsely completed hunt");
         }
         WalkHunter(*player, LowTrail);
         WalkHunter(*player, Ambush);
@@ -205,10 +312,7 @@ void CheckHunterHunted()
         sScriptMgr->OnUpdate(player, 250);
         Require(cordana && player->HasAura(Conclusion) && !PersonalHunterActor(*player, Khadgar, KhadgarTask::SecondScryingCleanup),
             "The original return scene did not begin at the courtyard receiver or duplicated its own wounded actor");
-        WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        reward.QuestGiverGUID = cordana->GetGUID();
-        reward.QuestID = Hunt;
-        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        RewardHunt(*player, *cordana);
         Require(player->GetQuestRewardStatus(Hunt) && player->CanTakeQuest(touch, false), "The real Cordana turn-in did not unlock the original Khadgar offer");
         WalkHunter(*player, TowerPoint);
         Accept(*player, *khadgar, Touch);

@@ -4,8 +4,6 @@
 namespace HunterHunted
 {
 constexpr uint32 MapId = KhadgarTask::TowerMap;
-constexpr uint32 Quest = KhadgarTask::HunterHunted;
-constexpr uint32 FindTrail = 84938, TrackGarona = 84939, CornerGarona = 84940, DefeatGarona = 84941, CaptureGarona = 84942;
 constexpr uint32 FelFire = 85132, Garona = 85134;
 constexpr uint32 FelFlames = 170047, Poison = 171149, CombatPoison = 176091, Fade = 171435;
 constexpr uint32 DefeatSpell = 178041, CaptureSpell = 170076;
@@ -401,13 +399,13 @@ public:
     {
         if (CanHunt(*player))
         {
-            if (!Has(*player, TrackGarona))
+            if (!Has(*player, FindTrail) || !Has(*player, TrackGarona))
                 UpdateTrail(*player);
-            else if (!Has(*player, CaptureGarona))
+            else if (!Has(*player, CornerGarona) || !Has(*player, DefeatGarona) || !Has(*player, CaptureGarona))
                 UpdateCave(*player);
         }
         else if (player->GetMapId() == MapId && player->GetQuestStatus(Quest) == QUEST_STATUS_COMPLETE &&
-            player->IsAlive() && !player->HasPendingTeleport() && Has(*player, CaptureGarona))
+            player->IsAlive() && !player->HasPendingTeleport() && HasAllObjectives(*player))
         {
             auto* cordana = KhadgarTask::FindScryingActor(*player, KhadgarTask::Cordana);
             if (cordana && !cordana->GetCustomData() && CanReach(*player, *cordana, 15.f))

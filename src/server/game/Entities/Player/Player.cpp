@@ -3467,6 +3467,14 @@ bool KhadgarTask::CanMeetCordana(Player const& player)
             player.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) == 1));
 }
 
+bool HunterHunted::HasAllObjectives(Player const& player)
+{
+    for (uint32 objective : {FindTrail, TrackGarona, CornerGarona, DefeatGarona, CaptureGarona})
+        if (player.GetQuestObjectiveData(Quest, objective) < 1)
+            return false;
+    return true;
+}
+
 bool KhadgarTask::HasUnbrokenCirclePrerequisites(Player const& player)
 {
     return player.GetQuestRewardStatus(36009) && player.GetQuestRewardStatus(36010) &&
@@ -20888,6 +20896,13 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
     }
 
+    if (quest->GetQuestId() == HunterHunted::Quest && !HunterHunted::HasAllObjectives(*this))
+    {
+        if (GetQuestStatus(HunterHunted::Quest) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(HunterHunted::Quest);
+        return false;
+    }
+
     if (quest->GetQuestId() == KairozdormuTrail::DragonsTale && !KairozdormuTrail::FoundKairozdormu(*this))
     {
         if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE)
@@ -28187,6 +28202,9 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
     if (GetQuestStatus(KhadgarTask::SecondScryingQuest) == QUEST_STATUS_COMPLETE &&
         GetQuestObjectiveData(KhadgarTask::SecondScryingQuest, KhadgarTask::SecondScryingCredit) < 1)
         IncompleteQuest(KhadgarTask::SecondScryingQuest);
+
+    if (GetQuestStatus(HunterHunted::Quest) == QUEST_STATUS_COMPLETE && !HunterHunted::HasAllObjectives(*this))
+        IncompleteQuest(HunterHunted::Quest);
 
     // Resume the trail at the first missing objective in older complete logs.
     if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE && !KairozdormuTrail::FoundKairozdormu(*this))
