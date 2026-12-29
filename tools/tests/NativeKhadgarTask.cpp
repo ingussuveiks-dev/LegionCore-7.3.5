@@ -74,7 +74,8 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
         "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36016,36017,36158,37836))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,853,857,858,876,879,950)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,845,876)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names WHERE spell_id IN(167842,169319,169470,169472,169473,169746,170076,170197,170199,170590,170610,174577,174588,178041,180336,180347,180348)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names "
+        "WHERE spell_id IN(167842,169319,169470,169472,169473,169746,170076,170197,170199,170590,170610,174577,174588,178041,180336,180347,180348)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject SELECT * FROM legion_world.gameobject WHERE guid=25700051");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gameobject_loot_template SELECT * FROM legion_world.gameobject_loot_template WHERE Entry=233775");
     for (char const* table : {"creature_template", "conditions", "gossip_menu", "spell_scene", "spell_script_names", "gameobject", "gameobject_loot_template"})
@@ -82,6 +83,8 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
         Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Khadgar migration requires isolated temporary tables");
     }
+    // Keep INSERT IGNORE idempotent when the snapshot already contains released bindings.
+    WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD UNIQUE KEY (spell_id, ScriptName)");
     ApplyMigration(update);
     ApplyMigration(std::getenv("LEGION_KHADGAR_CORES_UPDATE"));
     ApplyMigration(std::getenv("LEGION_KHADGAR_EYES_UPDATE"));
@@ -95,6 +98,8 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
             auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
             Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Power Unleashed migration requires isolated temporary tables");
         }
+        WorldDatabase.DirectExecute("ALTER TABLE areatrigger_scripts ADD PRIMARY KEY (entry)");
+        WorldDatabase.DirectExecute("ALTER TABLE areatrigger_actions ADD PRIMARY KEY (entry, id, customEntry)");
         ApplyMigration(powerUpdate);
     }
     if (highmaulUpdate)

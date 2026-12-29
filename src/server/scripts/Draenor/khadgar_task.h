@@ -485,7 +485,10 @@ struct npc_talador_khadgar_task : ScriptedAI
         for (auto pending = _waiting.begin(); pending != _waiting.end();)
         {
             Player* player = ObjectAccessor::FindPlayer(pending->first);
-            if (player && CanContinue(*player, pending->second) && StartDelayedBeam(pending->second) && ContinueDemon(*player, pending->second))
+            auto& attempt = pending->second;
+            bool const interruptedVision = player && attempt.Route == &UnbrokenCircle && attempt.LightTime &&
+                !attempt.VisionExpired && !player->HasAura(RingVision, attempt.Beam);
+            if (player && !interruptedVision && CanContinue(*player, attempt) && StartDelayedBeam(attempt) && ContinueDemon(*player, attempt))
             {
                 if (pending->second.Route == &Prisoner && !pending->second.WitnessedInterrogation && IsAtInterrogation(*player))
                     pending->second.WitnessedInterrogation = true;
@@ -616,14 +619,17 @@ private:
             player.GetQuestCancellationReceipt(chapter.Quest) != attempt.Receipt || GetMSTimeDiffToNow(attempt.Start) >= chapter.Timeout)
             return false;
 
-        if (&chapter == &KirinTor)
-        {
-            auto* beam = me->GetMap()->GetCreature(attempt.Beam);
-            auto const* column = beam && beam->IsAlive() && !beam->IsDespawn() ? beam->GetAreaObject(chapter.Beam->Spell) : nullptr;
-            return column && column->IsInWorld() && !column->IsQuestObjectExpired();
-        }
+        if ((&chapter != &KirinTor && &chapter != &UnbrokenCircle) || attempt.VisionExpired)
+            return true;
 
-        return true;
+        auto* beam = me->GetMap()->GetCreature(attempt.Beam);
+        if (!beam || !beam->IsAlive() || beam->IsDespawn() || beam->IsQuestObjectExpired())
+            return false;
+        if (!attempt.BeamStarted)
+            return true; // The Foundry column is published after its charge.
+
+        auto const* column = beam->GetAreaObject(chapter.Beam->Spell);
+        return column && column->IsInWorld() && !column->IsQuestObjectExpired();
     }
 
     std::unordered_map<ObjectGuid, Attempt> _waiting;
