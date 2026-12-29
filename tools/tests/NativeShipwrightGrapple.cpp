@@ -6,6 +6,7 @@
 #include "DraenorShipwright.h"
 #include "LootMgr.h"
 #include "LootPackets.h"
+#include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "PhaseMgr.h"
 #include "SmartScriptMgr.h"
@@ -116,17 +117,39 @@ void ClickGrapple(LootPlayer& player, GameObject& grapple, bool reportUse = fals
     player.GetSession()->HandleGameObjectUse(use);
 }
 
+void TickGrapple(Map& map, LootPlayer& player, ObjectGuid const& anchorGuid)
+{
+    Tick(player, 200);
+    auto* current = map.GetCreature(anchorGuid);
+    if (current && !current->IsDespawn())
+        current->Update(200);
+    map.MoveAllCreaturesInMoveList();
+    map.RemoveAllObjectsInRemoveList();
+}
+
 void AdvanceGrapple(Map& map, LootPlayer& player, ObjectGuid const& anchorGuid)
 {
     for (uint32 step = 0; step < 75; ++step)
-    {
-        Tick(player, 200);
-        auto* current = map.GetCreature(anchorGuid);
-        if (current && !current->IsDespawn())
-            current->Update(200);
-        map.MoveAllCreaturesInMoveList();
-        map.RemoveAllObjectsInRemoveList();
-    }
+        TickGrapple(map, player, anchorGuid);
+}
+
+void CheckInterruptedJump(Map& map, LootPlayer& player, GameObject& grapple, uint32 quest, bool reportUse)
+{
+    ClickGrapple(player, grapple, reportUse);
+    auto* anchor = DraenorShipwright::FindGrappleAnchor(player);
+    Require(anchor, "The interrupted jump requires a real pending grapple");
+    ObjectGuid const anchorGuid = anchor->GetGUID();
+    for (uint32 step = 0; step < 75 && player.movespline->Finalized(); ++step)
+        TickGrapple(map, player, anchorGuid);
+    Require(!player.movespline->Finalized() && !player.GetQuestObjectiveData(quest, GrappleCredit),
+        "The native jump must begin before credit and before interruption");
+
+    player.GetMotionMaster()->Clear();
+    player.StopMoving();
+    AdvanceGrapple(map, player, anchorGuid);
+    Require(!player.GetQuestObjectiveData(quest, GrappleCredit) && player.IsActiveQuest(quest) &&
+        !DraenorShipwright::FindGrappleAnchor(player), "An interrupted jump credited the landing or left an anchor blocking the retry");
+    std::cout << "PASS interrupted bunker jump grants no credit and releases the anchor for " << quest << '\n';
 }
 
 Creature& FindDockActor(LootPlayer& player, uint32 entry, uint32 guid)
@@ -194,6 +217,11 @@ void CheckGrapple(bool horde)
         ClickGrapple(visitor, *grapple);
         Tick(visitor, 300);
         Require(visitor.GetSummonList(GrappleActor)->empty(), "An unquested visitor published a grapple anchor");
+        DockPosition(map, player, origin);
+        ClickGrapple(player, *grapple, horde);
+        Require(!DraenorShipwright::FindGrappleAnchor(player) && !player.GetQuestObjectiveData(quest, GrappleCredit),
+            "The grapple published a rope or granted credit from outside interaction range");
+        DockPosition(map, player, point);
         std::cout << "POINT grapple " << quest << " admitted " << DraenorShipwright::CanUseGrapple(player, *grapple)
             << " area " << grapple->GetAreaId() << " phase " << player.InSamePhase(grapple) << " LOS " << player.IsWithinLOSInMap(grapple)
             << " script " << sObjectMgr->GetScriptName(grapple->GetScriptId()) << '\n';
@@ -217,6 +245,11 @@ void CheckGrapple(bool horde)
             "The abandoned anchor moved or credited the replacement attempt");
         std::cout << "PASS abandonment discarded the old grapple before reacceptance\n";
     }
+    if (fixed)
+    {
+        CheckInterruptedJump(map, player, *grapple, quest, horde);
+        DockPosition(map, player, point);
+    }
     ClickGrapple(player, *grapple, fixed && horde);
     Tick(player, 300);
     auto actors = player.GetSummonList(GrappleActor);
@@ -238,7 +271,10 @@ void CheckGrapple(bool horde)
     AdvanceGrapple(map, player, anchorGuid);
     std::cout << "POINT grapple " << quest << " after authored movement player z " << player.GetPositionZ()
         << " objective " << player.GetQuestObjectiveData(quest, GrappleCredit) << '\n';
-    Require(player.GetPositionZ() > 54.f && player.GetQuestObjectiveData(quest, GrappleCredit) == 1,
+    auto const* landing = sSpellMgr->GetSpellTargetPosition(DraenorShipwright::GrappleJump);
+    Require(landing && player.GetMapId() == landing->target_mapId &&
+        player.GetExactDist(landing->target_X, landing->target_Y, landing->target_Z) < 1.f &&
+        player.GetQuestObjectiveData(quest, GrappleCredit) == 1,
         "The original jump did not land on the upper docks");
     ClickGrapple(visitor, *grapple);
     Tick(visitor, 300);
