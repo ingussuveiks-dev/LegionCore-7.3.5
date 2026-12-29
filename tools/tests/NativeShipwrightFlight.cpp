@@ -75,6 +75,18 @@ void FollowNativeTaxi(LootPlayer& player, Map& world, Flight const& route)
         player.GetExactDist(&route.Landing) < 15.f, "The native taxi failed to cross the garrison boundary or arrive at the actual Iron Docks endpoint");
 }
 
+void SelectIronDocksFlight(LootPlayer& player, Creature& master, Flight const& route)
+{
+    Open(player, master);
+    Require(player.PlayerTalkClass->GetGossipMenu().GetMenuId() == route.Menu &&
+        player.PlayerTalkClass->GetGossipMenu().GetItem(ShipwrightOption), "An eligible player was not offered the original flight");
+    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
+    select.GossipUnit = master.GetGUID();
+    select.GossipID = route.Menu;
+    select.GossipIndex = ShipwrightOption;
+    player.GetSession()->HandleGossipSelectOption(select);
+}
+
 void CheckFlight(Flight const& route, bool checkAbandonment, bool expectStaleDeparture)
 {
     bool const horde = route.CouncilRoute.Map == HordeCouncil.Map;
@@ -97,37 +109,42 @@ void CheckFlight(Flight const& route, bool checkAbandonment, bool expectStaleDep
     Require(master, "The native flight master must be at the correct faction garrison");
     Open(visitor, *master);
     Require(!visitor.PlayerTalkClass->GetGossipMenu().GetItem(ShipwrightOption), "A visitor saw the shipwright flight without the quest");
-    auto const* quest = sQuestDataStore->GetQuestTemplate(route.CouncilRoute.ShipwrightQuest);
-    owner.SetRewardedQuest(route.CouncilRoute.Quest);
-    Require(quest && owner.CanTakeQuest(quest, false), "The rewarded faction council must admit We Need a Shipwright");
-    owner.AddQuestAndCheckCompletion(quest, &owner);
-    Require(owner.GetQuestStatus(route.CouncilRoute.ShipwrightQuest) == QUEST_STATUS_COMPLETE,
-        "The native travel quest is not ready to turn in at its destination");
+    auto const travelQuest = route.CouncilRoute.ShipwrightQuest;
+    auto const* quest = sQuestDataStore->GetQuestTemplate(travelQuest);
+    Require(quest, "The original travel quest is missing");
+    owner.SetRewardedQuest(horde == checkAbandonment ? route.CouncilRoute.Quest : route.CouncilRoute.LegacyQuest);
+    Position const table = CouncilTable(route.CouncilRoute);
+    auto acceptTravel = [&]
+    {
+        home.PlayerRelocation(&owner, table.GetPositionX(), table.GetPositionY(), table.GetPositionZ(), table.GetOrientation());
+        auto* leader = owner.FindNearestCreature(route.CouncilRoute.Leader, 6.f);
+        Require(leader && leader->hasQuest(travelQuest), "The actual council leader did not offer the travel quest");
+        Accept(owner, *leader, travelQuest);
+        Require(owner.GetQuestStatus(travelQuest) == QUEST_STATUS_COMPLETE, "The native travel quest was not ready for the flight");
+        home.PlayerRelocation(&owner, route.Launch.GetPositionX(), route.Launch.GetPositionY(), route.Launch.GetPositionZ(), route.Launch.GetOrientation());
+    };
+    acceptTravel();
 
-    Open(owner, *master);
-    std::cout << "POINT master " << route.Master << " map " << owner.GetMapId()
-        << " npc " << (owner.GetNPCIfCanInteractWith(master->GetGUID(), UNIT_NPC_FLAG_GOSSIP) == master)
-        << " menu " << owner.PlayerTalkClass->GetGossipMenu().GetMenuId()
-        << " quest " << owner.GetQuestStatus(route.CouncilRoute.ShipwrightQuest)
-        << " canContact " << owner.CanContact() << '\n';
-    Require(owner.PlayerTalkClass->GetGossipMenu().GetItem(ShipwrightOption), "An eligible player was not offered the original flight");
-    WorldPackets::NPC::GossipSelectOption select{WorldPacket(CMSG_GOSSIP_SELECT_OPTION)};
-    select.GossipUnit = master->GetGUID();
-    select.GossipID = route.Menu;
-    select.GossipIndex = ShipwrightOption;
-    owner.GetSession()->HandleGossipSelectOption(select);
+    SelectIronDocksFlight(owner, *master, route);
     if (checkAbandonment)
     {
         WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
-        abandon.Entry = owner.FindQuestSlot(route.CouncilRoute.ShipwrightQuest);
+        abandon.Entry = owner.FindQuestSlot(travelQuest);
         owner.GetSession()->HandleQuestLogRemoveQuest(abandon);
-        Require(!owner.IsActiveQuest(route.CouncilRoute.ShipwrightQuest), "The normal abandon packet did not remove the travel quest");
-        if (horde && !expectStaleDeparture)
-        {
-            owner.AddQuestAndCheckCompletion(quest, &owner);
-            Require(owner.GetQuestStatus(route.CouncilRoute.ShipwrightQuest) == QUEST_STATUS_COMPLETE,
-                "The Horde fixture failed to establish a separate accepted quest");
-        }
+        Require(!owner.IsActiveQuest(travelQuest), "The normal abandon packet did not remove the travel quest");
+        if (!expectStaleDeparture)
+            acceptTravel();
+    }
+    else
+    {
+        Tick(owner, 100);
+        Require(!owner.isInFlight(), "The flight started before the authored departure delay");
+        home.PlayerRelocation(&owner, table.GetPositionX(), table.GetPositionY(), table.GetPositionZ(), table.GetOrientation());
+        Require(!owner.GetNPCIfCanInteractWith(master->GetGUID(), UNIT_NPC_FLAG_FLIGHTMASTER), "The player must move out of the master's range to cancel the flight");
+        Tick(owner, 200);
+        Require(!owner.isInFlight() && !owner.HasPendingTeleport(), "The delayed flight departed after the player moved away");
+        home.PlayerRelocation(&owner, route.Launch.GetPositionX(), route.Launch.GetPositionY(), route.Launch.GetPositionZ(), route.Launch.GetOrientation());
+        SelectIronDocksFlight(owner, *master, route);
     }
     Tick(owner, 300);
     if (checkAbandonment)
@@ -137,7 +154,7 @@ void CheckFlight(Flight const& route, bool checkAbandonment, bool expectStaleDep
         if (expectStaleDeparture)
             std::cout << "EXPECTED COUNTERFACTUAL the previously selected flight departed after its quest was abandoned\n";
         else
-            std::cout << "PASS abandonment canceled the delayed native departure" << (horde ? " even after reacceptance" : "") << '\n';
+            std::cout << "PASS abandonment and native reacceptance canceled the delayed departure for flight " << route.TaxiPath << '\n';
         return;
     }
     auto const* nativePath = sTaxiPathStore.LookupEntry(route.TaxiPath);
@@ -153,10 +170,15 @@ void CheckFlight(Flight const& route, bool checkAbandonment, bool expectStaleDep
     Require(owner.GetExactDist(&contact) < 50.f, "The flight did not arrive within walking distance of the original receiver");
     MoveVisitor(world, owner, contact);
     auto* receiver = world.GetCreature(ObjectGuid::Create<HighGuid::Creature>(Draenor, route.Receiver, route.ReceiverSpawn));
-    Require(receiver && receiver->hasInvolvedQuest(route.CouncilRoute.ShipwrightQuest), "The real Iron Docks turn-in is missing");
-    TurnInCouncil(owner, *receiver, route.CouncilRoute.ShipwrightQuest);
-    Require(owner.GetQuestRewardStatus(route.CouncilRoute.ShipwrightQuest), "The original Iron Docks leader did not accept the handoff");
-    std::cout << "PASS faction flight " << route.TaxiPath << " to its actual Iron Docks receiver\n";
+    uint32 const derailment = horde ? DraenorShipwright::HordeDerailment : DraenorShipwright::AllianceDerailment;
+    Require(receiver && receiver->hasInvolvedQuest(travelQuest) && receiver->hasQuest(derailment), "The real Iron Docks turn-in or next quest is missing");
+    Accept(owner, *receiver, derailment);
+    Require(!owner.IsActiveQuest(derailment), "Derailment opened before the travel quest was rewarded");
+    TurnInCouncil(owner, *receiver, travelQuest);
+    Require(owner.GetQuestRewardStatus(travelQuest), "The original Iron Docks leader did not accept the handoff");
+    Accept(owner, *receiver, derailment);
+    Require(owner.GetQuestStatus(derailment) == QUEST_STATUS_INCOMPLETE, "The actual flight handoff did not open the faction's Derailment");
+    std::cout << "PASS faction flight " << route.TaxiPath << " after moving away and retrying, through turn-in and Derailment acceptance\n";
 }
 
 void CheckShipwrightFlights()

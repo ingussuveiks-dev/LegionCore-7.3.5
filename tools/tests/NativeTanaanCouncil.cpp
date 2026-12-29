@@ -72,6 +72,16 @@ void LoadCouncil(char const* update, char const* flight = nullptr, bool loadFlig
         auto* fields = predecessors->Fetch();
         const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(fields[1].GetUInt32()))->prevQuests.push_back(fields[0].GetUInt32());
     } while (predecessors->NextRow());
+    if (loadFlight)
+    {
+        auto docks = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(38254,38570)");
+        Require(docks && docks->GetRowCount() == 2, "The original Iron Docks follow-up prerequisites are missing");
+        do
+        {
+            auto* fields = docks->Fetch();
+            const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(fields[0].GetUInt32()))->prevQuests.push_back(fields[1].GetUInt32());
+        } while (docks->NextRow());
+    }
 
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadTrinityStrings();
@@ -126,6 +136,11 @@ void EnterCouncilArea(LootPlayer& player)
     player.UpdateZone(zone, area);
 }
 
+Position CouncilTable(Council const& council)
+{
+    return council.Map == HordeCouncil.Map ? Position{5557.55f, 4610.41f, 141.8f} : Position{1945.88f, 327.188f, 90.3638f};
+}
+
 void AddSavedAlternate(LootPlayer& player, uint32 quest)
 {
     uint16 const slot = player.FindQuestSlot(0);
@@ -140,7 +155,7 @@ void CheckFaction(Council const& council, bool fixed, bool legacy)
     uint32 const ownerId = 360430 + uint32(horde) + 2 * uint32(legacy);
     MapInstanced parent(council.Map, 300);
     GarrisonMap map(council.Map, 300, ownerId, &parent, ObjectGuid::Create<HighGuid::Player>(ownerId));
-    Position const table = horde ? Position{5557.55f, 4610.41f, 141.8f} : Position{1945.88f, 327.188f, 90.3638f};
+    Position const table = CouncilTable(council);
     LootPlayer owner(KeepSession(map, "Garrison council owner"), map, ownerId, table);
     LootPlayer visitor(KeepSession(map, "Garrison council visitor"), map, ownerId + 10, table);
     auto* leader = owner.FindNearestCreature(council.Leader, 6.0f);
