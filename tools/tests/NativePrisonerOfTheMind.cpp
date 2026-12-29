@@ -5,6 +5,7 @@
 
 namespace
 {
+using KhadgarTask::OrbQuest;
 using KhadgarTask::PrisonerCredit;
 using KhadgarTask::PrisonerQuest;
 using KhadgarTask::PrisonerScene;
@@ -40,6 +41,14 @@ void CheckPrisoner()
     auto preceding = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=36017");
     Require(preceding && preceding->Fetch()[0].GetInt32() == BlackhandQuest, "The original Blackhand prerequisite is missing");
     quest->prevQuests.push_back(BlackhandQuest);
+    if (staged)
+    {
+        auto* orb = const_cast<Quest*>(sQuestDataStore->GetQuestTemplate(OrbQuest));
+        auto orbPreceding = WorldDatabase.Query("SELECT PrevQuestID FROM quest_template_addon WHERE ID=37834");
+        Require(orb && khadgar->hasQuest(OrbQuest) && orbPreceding && orbPreceding->Fetch()[0].GetInt32() == PrisonerQuest,
+            "The released Orb of Dominion offer must follow the actual interrogation reward");
+        orb->prevQuests.push_back(PrisonerQuest);
+    }
 
     LootPlayer alliance(KeepSession(tower, "Alliance interrogation witness"), tower, 360370, TowerPoint);
     LootPlayer horde(KeepSession(tower, "Horde interrogation witness"), tower, 360371, TowerPoint);
@@ -52,7 +61,15 @@ void CheckPrisoner()
         player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
         Open(*player, *khadgar);
         if (staged)
+        {
             Require(!player->PlayerTalkClass->GetGossipMenu().GetItem(Option), "The interrogation prompt leaked before quest acceptance");
+            Accept(*player, *khadgar, PrisonerQuest);
+            Require(!player->IsActiveQuest(PrisonerQuest), "The offer opened without either prerequisite");
+            player->SetRewardedQuest(KhadgarTask::UnbrokenCircleQuest);
+            Accept(*player, *khadgar, PrisonerQuest);
+            Require(!player->IsActiveQuest(PrisonerQuest), "The offer opened with only The Unbroken Circle rewarded");
+            player->RemoveRewardedQuest(KhadgarTask::UnbrokenCircleQuest);
+        }
         player->SetRewardedQuest(BlackhandQuest);
         Accept(*player, *khadgar, PrisonerQuest);
         Require(player->IsActiveQuest(PrisonerQuest) == !staged, "Unexpected admission with only Blackhand's reward");
@@ -61,6 +78,8 @@ void CheckPrisoner()
             player->SetRewardedQuest(KhadgarTask::UnbrokenCircleQuest);
             Accept(*player, *khadgar, PrisonerQuest);
             CheckIncompleteInterrogation(*player);
+            Accept(*player, *khadgar, OrbQuest);
+            Require(!player->IsActiveQuest(OrbQuest), "Orb of Dominion opened while the interrogation was incomplete");
         }
     }
 
@@ -102,7 +121,19 @@ void CheckPrisoner()
     MoveVisitor(tower, alliance, TowerPoint);
     CheckIncompleteInterrogation(alliance);
 
+    uint32 const abandoned = Start(alliance, *khadgar, PrisonerScene, PrisonerAura, Option);
+    WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+    abandon.Entry = alliance.FindQuestSlot(PrisonerQuest);
+    alliance.GetSession()->HandleQuestLogRemoveQuest(abandon);
+    Require(alliance.GetQuestStatus(PrisonerQuest) == QUEST_STATUS_NONE, "The native quest removal did not abandon the interrogation");
+    Accept(alliance, *khadgar, PrisonerQuest);
+    khadgar->AI()->UpdateAI(1100);
+    CheckIncompleteInterrogation(alliance);
+
     uint32 const human = Start(alliance, *khadgar, PrisonerScene, PrisonerAura, Option);
+    Finish(alliance, abandoned);
+    Require(alliance.HasAura(PrisonerAura) && (alliance.*Access(SceneInstancesTag{})).count(human),
+        "The abandoned scene changed the new accepted attempt");
     uint32 const orc = Start(horde, *khadgar, PrisonerScene, PrisonerAura, Option);
     uint32 const stayedIn = Start(indoor, *khadgar, PrisonerScene, PrisonerAura, Option);
     uint32 const passedAbove = Start(upstairs, *khadgar, PrisonerScene, PrisonerAura, Option);
@@ -134,13 +165,17 @@ void CheckPrisoner()
             !player->HasAura(KhadgarPhase) && !player->HasAura(CordanaPhase),
             "The witnessed interrogation did not give one original spell credit and remove the private phases");
         MoveVisitor(tower, *player, TowerPoint);
+        Accept(*player, *khadgar, OrbQuest);
+        Require(!player->IsActiveQuest(OrbQuest), "The finished scene opened Orb of Dominion before the quest reward");
         WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
         reward.QuestGiverGUID = khadgar->GetGUID();
         reward.QuestID = PrisonerQuest;
         player->GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player->GetQuestRewardStatus(PrisonerQuest), "The real Khadgar did not accept the interrogation turn-in");
+        Accept(*player, *khadgar, OrbQuest);
+        Require(player->GetQuestStatus(OrbQuest) == QUEST_STATUS_INCOMPLETE, "Orb of Dominion did not open after the actual interrogation reward");
     }
-    std::cout << "PASS Prisoner of the Mind native interrogation, scoped witnessing, retry and turn-in for both factions\n";
+    std::cout << "PASS Prisoner of the Mind native interrogation, scoped witnessing, retry, turn-in and Orb of Dominion handoff for both factions\n";
 }
 }
 

@@ -65,13 +65,13 @@ void Load(char const* update, char const* hunterUpdate = nullptr, char const* ki
     WorldDatabase.DirectExecute("INSERT INTO creature (guid,id,map,zoneId,areaId,position_x,position_y,position_z,orientation,spawntimesecs) "
         "SELECT 14620011,83823,1116,6662,7157,3168,754,81.32,3.8,120 WHERE NOT EXISTS (SELECT 1 FROM creature WHERE guid=14620011)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_template SELECT * FROM legion_world.creature_template");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016,36017,37836,37964)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016,36017,37834,37836,37964)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(35989,35990,35994,36000,36005,36006,36007,36009,36016,36017,37836,37964)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu SELECT * FROM legion_world.gossip_menu WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE gossip_menu_option SELECT * FROM legion_world.gossip_menu_option WHERE MenuID=16796");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE "
         "(SourceTypeOrReferenceId IN(14,15) AND SourceGroup=16796) OR "
-        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36016,36017,36158,37836))");
+        "(SourceTypeOrReferenceId=19 AND SourceEntry IN(35990,35991,35992,35993,35994,35998,36005,36016,36017,36158,37834,37836))");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene SELECT * FROM legion_world.spell_scene WHERE MiscValue IN(825,840,841,845,853,857,858,876,879,950)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_scene_event SELECT * FROM legion_world.spell_scene_event WHERE MiscValue IN(825,840,845,876)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_script_names SELECT * FROM legion_world.spell_script_names "
