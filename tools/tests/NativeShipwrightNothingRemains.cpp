@@ -6,6 +6,7 @@
 #include "MovementPackets.h"
 #include "PhaseMgr.h"
 #include "InstanceSaveMgr.h"
+#include "SpellPackets.h"
 
 void AddSC_garrison_general();
 
@@ -20,6 +21,7 @@ namespace
 {
 constexpr uint32 Draenor = 1116, Hearthstone = 171253, RoarkEntry = 91242, RoarkSpawn = 11039627;
 constexpr uint32 AllianceNothing = 38258, HordeNothing = 38573, AllianceBuild = 38259, HordeBuild = 38574;
+constexpr uint32 HearthstoneTestWindow = 15000;
 
 void LoadDockReturn()
 {
@@ -82,29 +84,34 @@ void CheckDockReturn(Council const& faction)
 {
     bool const horde = faction.Map == HordeCouncil.Map;
     uint32 const character = 360520 + uint32(horde);
+    uint32 const neighbor = character + 2;
     uint32 const quest = horde ? HordeNothing : AllianceNothing;
     uint32 const previous = horde ? 38572 : 38256;
     uint32 const next = horde ? HordeBuild : AllianceBuild;
     Map world(Draenor, 346, 0, DIFFICULTY_NONE);
     MapInstanced parent(faction.Map, 346);
     GarrisonMap home(faction.Map, 346, character, &parent, ObjectGuid::Create<HighGuid::Player>(character));
+    GarrisonMap otherHome(faction.Map, 346, neighbor, &parent, ObjectGuid::Create<HighGuid::Player>(neighbor));
     auto& maps = sMapMgr->*Access(DockReturnMapsTag{});
     Require(!maps.at(Draenor) && !maps.at(faction.Map), "The return test needs isolated map slots");
     maps.at(Draenor) = &world;
     maps.at(faction.Map) = &parent;
+    parent.m_GarrisonedMaps.emplace(neighbor, &otherHome);
     parent.m_GarrisonedMaps.emplace(character, &home);
     struct Detach
     {
         std::vector<Map*>& Maps;
         MapInstanced& Parent;
         uint32 Character;
+        uint32 Neighbor;
         ~Detach()
         {
             Parent.m_GarrisonedMaps.erase(Character);
+            Parent.m_GarrisonedMaps.erase(Neighbor);
             Maps.at(Parent.GetId()) = nullptr;
             Maps.at(Draenor) = nullptr;
         }
-    } detach{maps, parent, character};
+    } detach{maps, parent, character, neighbor};
 
     Position const origin{8680.27f, 928.042f, 56.589f};
     LootPlayer traveler(KeepSession(world, "Roark's garrison messenger"), world, character, origin);
@@ -137,15 +144,29 @@ void CheckDockReturn(Council const& faction)
     Require(traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The original Roark did not send the messenger home");
 
     Require(traveler.CastSpell(&traveler, Hearthstone, false) == SPELL_CAST_OK, "The native garrison Hearthstone did not begin");
-    for (uint32 t = 0; t < 15000 && !traveler.IsBeingTeleportedFar(); t += 100)
+    traveler.Unit::Update(1000);
+    Require(traveler.IsNonMeleeSpellCast(false) && !traveler.IsBeingTeleportedFar(), "The Hearthstone must still be casting before cancellation");
+    WorldPackets::Spells::CancelCast cancel{WorldPacket(CMSG_CANCEL_CAST)};
+    cancel.SpellID = Hearthstone;
+    traveler.GetSession()->HandleCancelCast(cancel);
+    for (uint32 t = 0; t < HearthstoneTestWindow && !traveler.IsBeingTeleportedFar(); t += 100)
         traveler.Unit::Update(100);
-    Require(traveler.IsBeingTeleportedFar() && traveler.GetTeleportDest().GetMapId() == faction.Map,
+    Require(!traveler.IsBeingTeleportedFar() && traveler.GetMap() == &world &&
+        traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && !traveler.GetQuestRewardStatus(quest),
+        "A canceled Hearthstone left the docks or changed the report's reward state");
+
+    Require(traveler.CastSpell(&traveler, Hearthstone, false) == SPELL_CAST_OK, "The same traveler could not retry the canceled Hearthstone");
+    for (uint32 t = 0; t < HearthstoneTestWindow && !traveler.IsBeingTeleportedFar(); t += 100)
+        traveler.Unit::Update(100);
+    Require(traveler.IsBeingTeleportedFar() && traveler.GetTeleportDest().GetMapId() == faction.Map && traveler.GetMap() == &world,
         "The original Hearthstone did not request the faction garrison");
     WorldPackets::Movement::SuspendTokenResponse suspend{WorldPacket(CMSG_SUSPEND_TOKEN_RESPONSE)};
     traveler.GetSession()->HandleSuspendTokenResponse(suspend);
     WorldPackets::Movement::WorldPortResponse load{WorldPacket(CMSG_WORLD_PORT_RESPONSE)};
     traveler.GetSession()->HandleWorldPortResponse(load);
     Require(traveler.GetMap() == &home && traveler.IsInWorld(), "The Hearthstone did not arrive in the owner's garrison");
+    Require(traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && !traveler.GetQuestRewardStatus(quest) && !traveler.IsActiveQuest(next),
+        "Arriving in the garrison did not preserve the pending report and construction quest gate");
 
     Position const desk = horde ? Position{5557.55f, 4610.41f, 141.8f} : Position{1945.88f, 327.188f, 90.3638f};
     MoveVisitor(home, traveler, desk);
@@ -158,7 +179,7 @@ void CheckDockReturn(Council const& faction)
     Require(traveler.GetQuestRewardStatus(quest), "The original faction leader did not award Nothing Remains");
     Accept(traveler, *leader, next);
     Require(traveler.IsActiveQuest(next), "The original leader did not offer All Hands on Deck");
-    std::cout << "PASS original Nothing Remains, Hearthstone transfer, faction reward and All Hands on Deck for " << quest << '\n';
+    std::cout << "PASS Nothing Remains, canceled Hearthstone retry, own garrison, faction reward and All Hands on Deck for " << quest << '\n';
 }
 
 void CheckDockReturns()
