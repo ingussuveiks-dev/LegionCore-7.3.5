@@ -152,11 +152,11 @@ void LoadShipShape(char const* update, ShipyardProbeStage stage, char const* nav
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404,39655,39674)" : destroyerProbe ?
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276,39401,39404)" : navalProbe ?
         " WHERE ID IN(37889,38259,38435,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)" :
-        " WHERE ID IN(38259,38574,39054,39055,39082,39236,39241,39242,39276)");
+        " WHERE ID IN(38259,38574,39054,39055,39056,39082,39236,39241,39242,39243,39276)");
     if (legendaryProbe)
         sql.insert(sql.size() - 1, ",39697");
     LoadBarrensQuests(sql.c_str(), legendaryProbe ? 29 : commandProbe ? 28 : fleetProbe ? 25 : commanderProbe ? 21 : equipmentProbe ? 19 :
-        replacementProbe ? 17 : destroyerProbe ? 15 : navalProbe ? 13 : 9);
+        replacementProbe ? 17 : destroyerProbe ? 15 : navalProbe ? 13 : 11);
     auto const* shipment = sCharShipmentStore.LookupEntry(FirstTransportOrder);
     Require(shipment && shipment->Duration == 60 && shipment->ContainerID == FirstTransportContainer &&
         shipment->SpellID == FirstTransportStartSpell && shipment->OnCompleteSpellID == FirstTransportPickupSpell,
@@ -192,13 +192,10 @@ void LoadShipShape(char const* update, ShipyardProbeStage stage, char const* nav
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sObjectMgr->LoadPageTexts();
     sObjectMgr->LoadGameObjectTemplate();
-    if (fleetProbe)
-    {
-        sSpellMgr->LoadSpellBonusess();
-        sSpellMgr->LoadSpellProcEvents();
-        sSpellMgr->LoadSpellProcs();
-        sSpellMgr->LoadSpellPrcoCheck();
-    }
+    sSpellMgr->LoadSpellBonusess();
+    sSpellMgr->LoadSpellProcEvents();
+    sSpellMgr->LoadSpellProcs();
+    sSpellMgr->LoadSpellPrcoCheck();
     sGossipDataStore->LoadGossipMenu();
     sGossipDataStore->LoadGossipMenuItems();
     sConditionMgr->LoadConditions();
@@ -445,7 +442,30 @@ void CheckWorkshop(Shipyard const& route, ShipwrightWorkshop const& workshop, Po
     auto* garrison = player.GetGarrison();
     Require(!player.CanTakeQuest(quest, false) && !garrison->canAddShipmentOrder(actor), "The shipwright opened before the predecessor");
     CreateTransportOrder(player, actor->GetGUID());
-    player.SetRewardedQuest(horde ? 39241 : 39276);
+    if (horde)
+        player.SetRewardedQuest(39241);
+    else
+    {
+        constexpr uint32 AllianceShipbuilding = 39054, StrangeTools = 39276;
+        constexpr uint32 DryDockRoark = 94429, LunarfallRoark = 25394110;
+        auto const* placement = sObjectMgr->GetCreatureData(LunarfallRoark);
+        Require(placement && placement->id == DryDockRoark && placement->areaId == route.DockArea,
+            "The Alliance blueprint handoff requires the real Lunarfall Roark");
+        MoveVisitor(dock, player, Position{placement->posX, placement->posY, placement->posZ, placement->orientation});
+        auto* roark = dock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.GetId(), DryDockRoark, LunarfallRoark));
+        Require(roark && roark->hasQuest(StrangeTools) && actor->hasInvolvedQuest(StrangeTools),
+            "The original Strange Tools offer and receiver did not load");
+        Accept(player, *roark, StrangeTools);
+        Require(player.GetQuestStatus(StrangeTools) == QUEST_STATUS_NONE, "Roark offered Strange Tools before Shipbuilding");
+        player.SetRewardedQuest(AllianceShipbuilding);
+        Accept(player, *roark, StrangeTools);
+        Require(player.GetQuestStatus(StrangeTools) == QUEST_STATUS_COMPLETE && !player.CanTakeQuest(quest, false),
+            "The Alliance handoff did not preserve the separate Yanas turn-in");
+        MoveVisitor(dock, player, approach);
+        TurnInCouncil(player, *actor, StrangeTools);
+        Require(player.GetQuestRewardStatus(StrangeTools), "Yanas did not accept the actual Strange Tools visit");
+        std::cout << "PASS Alliance Strange Tools handoff from Roark to Yanas before Ship Shape\n";
+    }
     Accept(player, *actor, workshop.Quest);
     Require(player.GetQuestStatus(workshop.Quest) == QUEST_STATUS_INCOMPLETE && garrison->canAddShipmentOrder(actor), "The native workshop did not open for the real quest");
 
@@ -465,6 +485,8 @@ void CheckWorkshop(Shipyard const& route, ShipwrightWorkshop const& workshop, Po
     select.GossipIndex = 5;
     player.GetSession()->HandleGossipSelectOption(select);
 
+    CreateTransportOrder(player, actor->GetGUID(), 0);
+    Require(!player.GetQuestObjectiveData(workshop.Quest, FirstTransportStarted), "An order for zero ships credited Ship Shape");
     GameTime::UpdateGameTimers();
     time_t const start = GameTime::GetGameTime();
     CreateTransportOrder(player, actor->GetGUID(), 2);
@@ -547,5 +569,19 @@ void CheckShipShape()
 }
 
 #ifndef SHIP_SHAPE_NATIVE_SUPPORT_ONLY
-int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckShipShape, false); }
+int main(int argc, char** argv)
+{
+    auto* trace = AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* error) -> LONG
+    {
+        auto const* record = error->ExceptionRecord;
+        if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+            std::cerr << "Ship Shape probe fault RVA " << std::hex
+                << (reinterpret_cast<uintptr_t>(record->ExceptionAddress) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))) << '\n';
+        return EXCEPTION_CONTINUE_SEARCH;
+    });
+    int const status = RunBarrensNativeProbe(argc, argv, CheckShipShape, false);
+    if (trace)
+        RemoveVectoredExceptionHandler(trace);
+    return status;
+}
 #endif
