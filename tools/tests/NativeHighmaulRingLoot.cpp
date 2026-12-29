@@ -245,11 +245,11 @@ bool ContainsQuestLoot(LootPlayer& player, Creature& boss, uint32 item, bool tak
     return found;
 }
 
-void CheckSavedHighmaulLockout(Player& player, Difficulty mode)
+void ReloadSavedRaidLockouts(Player& player)
 {
     auto schema = CharacterDatabase.Query("SELECT DATABASE(),@@port");
     Require(schema && schema->Fetch()[0].GetString() == "fixture_char" && schema->Fetch()[1].GetUInt32() != 3306,
-        "Highmaul lockout persistence requires the isolated character database");
+        "Raid lockout persistence requires the isolated character database");
 
     auto transaction = CharacterDatabase.BeginTransaction();
     (player.*Access(HighmaulSaveLootTag{}))(transaction);
@@ -259,10 +259,10 @@ void CheckSavedHighmaulLockout(Player& player, Difficulty mode)
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!commit.InvokeIfReady())
     {
-        Require(std::chrono::steady_clock::now() < deadline, "Timed out saving the weekly Highmaul encounters");
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out saving the weekly raid encounters");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    Require(saved, "The native Highmaul loot receipt did not save");
+    Require(saved, "The native raid loot receipt did not save");
 
     auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PLAYER_LOOTCOOLDOWN);
     statement->setUInt64(0, player.GetGUIDLow());
@@ -271,13 +271,17 @@ void CheckSavedHighmaulLockout(Player& player, Difficulty mode)
     deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!read.InvokeIfReady())
     {
-        Require(std::chrono::steady_clock::now() < deadline, "Timed out reloading the weekly Highmaul encounters");
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out reloading the weekly raid encounters");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    Require(bool(result), "The native login query did not find the Highmaul loot receipts");
+    Require(bool(result), "The native login query did not find the raid loot receipts");
     player.ResetLootCooldown();
     (player.*Access(CoinLoadReceipt{}))(std::move(result));
+}
 
+void CheckSavedHighmaulLockout(Player& player, Difficulty mode)
+{
+    ReloadSavedRaidLockouts(player);
     // Test the boundary on the fixture clock and restore it before the alternate-difficulty kill.
     struct RestoreClock
     {

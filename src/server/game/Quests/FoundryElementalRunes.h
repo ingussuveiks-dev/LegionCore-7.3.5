@@ -7,7 +7,6 @@ namespace FoundryElementalRunes
 {
     constexpr uint32 MapId = 1205;
     constexpr uint32 Rune = 115510;
-    constexpr uint32 FurnaceHeart = 115479;
 
     struct Source
     {
@@ -17,12 +16,10 @@ namespace FoundryElementalRunes
         bool IsMaiden = false;
     };
 
-    constexpr Source Furnace{76806, 501883, 76806};
-
     constexpr std::array Sources{
         Source{76877, 501923, 76877}, // Gruul
         Source{77182, 502065, 77182}, // Oregorger
-        Furnace,
+        Source{76806, 501883, 76806}, // The Blast Furnace
         Source{76973, 501189, 76973}, // Hans'gar
         Source{76974, 501122, 76973}, // Franzok
         Source{76814, 501161, 76814}, // Flamebender Ka'graz
@@ -41,5 +38,16 @@ namespace FoundryElementalRunes
             if (source.Entry == entry && source.Spawn == spawn)
                 return &source;
         return nullptr;
+    }
+
+    constexpr uint32 QuestItemForBoss(uint32 entry)
+    {
+        switch (entry)
+        {
+            case 76806: return 115479; // Heart of the Fury
+            case 76814: return 115493; // Flamebender's Tome
+            case 77325: return 115523; // Severed Arm
+            default: return 0;
+        }
     }
 }

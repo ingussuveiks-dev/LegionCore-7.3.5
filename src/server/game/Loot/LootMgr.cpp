@@ -202,24 +202,21 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
     if (boss.GetMapId() != FoundryElementalRunes::MapId)
         return;
 
-    constexpr uint32 Blackhand = 77325, SeveredArm = 115523;
     constexpr uint32 MightOfTheElementalLords = 36013, AccountRuneBonus = 4;
+    uint32 const questItemId = FoundryElementalRunes::QuestItemForBoss(boss.GetEntry());
     LootItem* rune = nullptr;
-    LootItem* arm = nullptr;
-    LootItem* heart = nullptr;
+    LootItem* questItem = nullptr;
     for (auto& item : loot.quest_items)
     {
         if (item.item.ItemID == FoundryElementalRunes::Rune)
             rune = &item;
-        if (boss.GetEntry() == Blackhand && item.item.ItemID == SeveredArm)
-            arm = &item;
-        if (boss.GetEntry() == FoundryElementalRunes::Furnace.Entry && item.item.ItemID == FoundryElementalRunes::FurnaceHeart)
-            heart = &item;
+        if (questItemId && item.item.ItemID == questItemId)
+            questItem = &item;
     }
-    if (!rune && !arm && !heart)
+    if (!rune && !questItem)
         return;
 
-    for (LootItem* drop : {rune, arm, heart})
+    for (LootItem* drop : {rune, questItem})
         if (drop)
         {
             drop->loot_restricted = true;
@@ -243,10 +240,8 @@ void RestrictFoundryQuestLoot(Loot& loot, Creature const& boss, bool sharedLoot,
         Player* player = reference.getSource();
         if (!CanReceiveWeeklyRaidLoot(player, boss, eligibleLooters, source->WeeklyCredit))
             continue;
-        if (arm && player->HasQuestForItem(arm->item.ItemID))
-            arm->allowedGUIDs.insert(player->GetGUID());
-        if (heart && player->HasQuestForItem(heart->item.ItemID))
-            heart->allowedGUIDs.insert(player->GetGUID());
+        if (questItem && player->HasQuestForItem(questItemId))
+            questItem->allowedGUIDs.insert(player->GetGUID());
         if (rune && player->HasQuestForItem(rune->item.ItemID))
         {
             if (player->HasAccountQuest(MightOfTheElementalLords) && !player->GetQuestRewardStatus(MightOfTheElementalLords))

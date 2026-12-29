@@ -9,7 +9,7 @@ namespace
 {
 constexpr uint32 FoundryMap = 1205, HeartQuest = 36009, KirinTor = 36007;
 constexpr uint32 FurnaceHeart = 76806, FurnaceHeartSpawn = 501883, QuestHeart = 115479;
-constexpr uint32 FurnaceRuneQuest = 36013, FurnaceRuneItem = 115510;
+constexpr uint32 FoundryRuneQuest = 36013, FoundryRuneItem = 115510;
 
 void LoadFoundryCatalog()
 {
@@ -56,6 +56,21 @@ void LoadFoundryCatalog()
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
 }
 
+void LoadFoundryRunesForBoss(char const* update, uint32 quest, uint32 boss)
+{
+    WorldDatabase.DirectPExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(36007,%u,36013)", quest);
+    for (auto const* name : {"quest_template", "quest_template_addon", "creature_loot_template"})
+    {
+        auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
+        Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Foundry rune migration requires isolated tables");
+    }
+    WorldDatabase.DirectExecute("DELETE FROM creature_loot_template WHERE Item=115510");
+    ApplyHighmaulMigration(update);
+    WorldDatabase.DirectPExecute("DELETE FROM creature_loot_template WHERE Item=115510 AND Entry<>%u", boss);
+    auto row = WorldDatabase.PQuery("SELECT COUNT(*) FROM creature_loot_template WHERE Entry=%u AND Item=115510 AND QuestRequired=1 AND LootMode=23", boss);
+    Require(row && row->Fetch()[0].GetUInt64() == 1, "The original Foundry boss rune row was not loaded");
+}
+
 void LoadFoundryHeart(char const* update)
 {
     auto const* runes = std::getenv("LEGION_FOUNDRY_HEART_RUNES_UPDATE");
@@ -82,18 +97,8 @@ void LoadFoundryHeart(char const* update)
     if (runes)
     {
         Require(update, "Testing the shared Furnace receipt requires the released heart drop");
-        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(36007,36009,36013)");
         WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(36007,36009,36013)");
-        for (auto const* name : {"quest_template", "quest_template_addon", "creature_loot_template"})
-        {
-            auto table = WorldDatabase.PQuery("SHOW CREATE TABLE %s", name);
-            Require(table && table->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Furnace rune migration requires isolated tables");
-        }
-        WorldDatabase.DirectExecute("DELETE FROM creature_loot_template WHERE Item=115510");
-        ApplyHighmaulMigration(runes);
-        WorldDatabase.DirectExecute("DELETE FROM creature_loot_template WHERE Item=115510 AND Entry<>76806");
-        auto row = WorldDatabase.Query("SELECT COUNT(*) FROM creature_loot_template WHERE Entry=76806 AND Item=115510 AND QuestRequired=1 AND LootMode=23");
-        Require(row && row->Fetch()[0].GetUInt64() == 1, "The original Furnace rune row was not loaded");
+        LoadFoundryRunesForBoss(runes, HeartQuest, FurnaceHeart);
     }
 
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -217,8 +222,8 @@ void CheckHeartMode(Map& tower, Creature& khadgar, size_t index, bool fixed, boo
     FoundryParty party({&traveler, &member, &late});
     if (checkLockout)
     {
-        Accept(traveler, khadgar, FurnaceRuneQuest);
-        Require(traveler.IsActiveQuest(FurnaceRuneQuest), "The shared receipt test requires the original rune quest");
+        Accept(traveler, khadgar, FoundryRuneQuest);
+        Require(traveler.IsActiveQuest(FoundryRuneQuest), "The shared receipt test requires the original rune quest");
     }
 
     MapInstanced host(FoundryMap, 325);
@@ -275,8 +280,8 @@ void CheckHeartMode(Map& tower, Creature& khadgar, size_t index, bool fixed, boo
             Require(traveler.IsPlayerLootCooldown(FurnaceHeart, TYPE_CREATURE, mode) &&
                 late.IsPlayerLootCooldown(FurnaceHeart, TYPE_CREATURE, mode) &&
                 !outsider.IsPlayerLootCooldown(FurnaceHeart, TYPE_CREATURE, mode), "The Furnace receipt did not follow actual raid eligibility");
-            Require(ContainsQuestLoot(traveler, *boss, FurnaceRuneItem, true), "The heart and runes did not share the kill's original eligibility");
-            Require(traveler.GetItemCount(FurnaceRuneItem) == 9 || traveler.GetItemCount(FurnaceRuneItem) == 27,
+            Require(ContainsQuestLoot(traveler, *boss, FoundryRuneItem, true), "The heart and runes did not share the kill's original eligibility");
+            Require(traveler.GetItemCount(FoundryRuneItem) == 9 || traveler.GetItemCount(FoundryRuneItem) == 27,
                 "The Furnace rune drop had an invalid quantity");
 
             Visit(late, tower, khadgar.GetPosition());
@@ -301,7 +306,7 @@ void CheckHeartMode(Map& tower, Creature& khadgar, size_t index, bool fixed, boo
             auto* boss = DefeatFurnaceHeart(raid, traveler, std::span{players}.first(3), index % 2);
             Require(ContainsQuestLoot(late, *boss, QuestHeart, take) == drop,
                 "The repeat Furnace kill did not respect the original weekly receipt");
-            Require(!ContainsQuestLoot(traveler, *boss, FurnaceRuneItem), "The repeat kill reopened the Furnace rune drop");
+            Require(!ContainsQuestLoot(traveler, *boss, FoundryRuneItem), "The repeat kill reopened the Furnace rune drop");
         };
         repeat(playerId * 100 + 50, mode, lockoutBaseline, false);
         repeat(playerId * 100 + 60, alternate, lockoutBaseline, false);
