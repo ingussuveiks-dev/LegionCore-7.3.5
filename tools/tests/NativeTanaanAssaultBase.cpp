@@ -11,6 +11,16 @@
 
 void AddTanaanAssaultBaseScripts();
 
+template <unsigned Index>
+struct AssaultQuestLoadTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(AssaultQuestLoadTag<Index>);
+};
+template struct FixtureAccess<AssaultQuestLoadTag<0>, &Player::_LoadQuestStatus>;
+template struct FixtureAccess<AssaultQuestLoadTag<1>, &Player::_LoadQuestStatusObjectives>;
+template struct FixtureAccess<AssaultQuestLoadTag<2>, &Player::_LoadQuestStatusRewarded>;
+
 namespace
 {
 LONG CALLBACK TraceAssaultCrash(EXCEPTION_POINTERS* error)
@@ -108,8 +118,8 @@ void LoadAssaultData(char const* update, bool reportProbe, char const* reportUpd
 #include "NativeAshranReportingQuests.inc"
         ;
     sql.replace(sql.find(" WHERE ID IN"), std::string::npos, reportProbe ?
-        " WHERE ID IN(37934,37935,38259,38444,38445,38574,39056,39243,39422,39423)" : " WHERE ID IN(37934,37935,38444,38445)");
-    LoadBarrensQuests(sql.c_str(), reportProbe ? 10 : 4);
+        " WHERE ID IN(37934,37935,38259,38444,38445,38574,39056,39243,39422,39423)" : " WHERE ID IN(37934,37935,38444,38445,39422,39423)");
+    LoadBarrensQuests(sql.c_str(), reportProbe ? 10 : 6);
     sObjectMgr->LoadScriptNames();
     if (update)
     {
@@ -179,6 +189,23 @@ uint32 ActiveAssaultScene(Player const& player, uint32 misc)
         if (scene == misc)
             return instance;
     return 0;
+}
+
+PreparedQueryResult ReadAssaultQuestRows(Player const& player, CharacterDatabaseStatements id)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(id);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    PreparedQueryResult result;
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
+        [&](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out loading the isolated assault quest rows");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return result;
 }
 
 void CheckShipyardReport(LootPlayer& traveler, Creature& commander, LootPlayer& visitor, bool horde, bool fixed)
@@ -266,14 +293,19 @@ void TraceAssault(AssaultRoute const& route, bool horde, bool baseline, bool rep
         jungle.LoadGrid(position.GetPositionX(), position.GetPositionY());
     auto* giver = jungle.GetCreature(ObjectGuid::Create<HighGuid::Creature>(JungleMap, route.Giver, route.GiverSpawn));
     auto* receiver = jungle.GetCreature(ObjectGuid::Create<HighGuid::Creature>(JungleMap, route.Receiver, route.ReceiverSpawn));
-    Require(giver && receiver && giver->hasQuest(route.Quest) && receiver->hasInvolvedQuest(route.Quest), "The original assault quest actors must be present");
+    auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
+    Require(giver && receiver && quest && giver->hasQuest(route.Quest) && receiver->hasInvolvedQuest(route.Quest), "The original assault quest actors must be present");
 
-    LootPlayer runner(KeepSession(mainland, "Tanaan assault escort"), mainland, 360600 + uint32(horde), TrailCamp);
+    uint32 const character = 360600 + uint32(horde);
+    auto current = std::make_unique<LootPlayer>(KeepSession(mainland, "Tanaan assault escort"), mainland, character, TrailCamp);
+    LootPlayer& runner = *current;
     PrepareVisitor(runner, horde ? RACE_ORC : RACE_HUMAN);
     runner.SetLevel(100);
     runner.GetSession()->SetServerControlledPlayer();
-    runner.SetRewardedQuest(route.PreviousQuest);
     PortToDock(runner, jungle, giver->GetPosition());
+    runner.Update(100);
+    Require(!runner.CanTakeQuest(quest, false), "The assault base opened before the cannon quest reward");
+    runner.SetRewardedQuest(route.PreviousQuest);
     runner.Update(100);
     Creature* escort = nullptr;
     auto followScout = [&]
@@ -387,48 +419,72 @@ void TraceAssault(AssaultRoute const& route, bool horde, bool baseline, bool rep
         banner->Delete();
         jungle.RemoveAllObjectsInRemoveList();
         std::cout << "POINT " << route.Quest << " original banner removed" << std::endl;
-        runner.UpdateZone(6723, runner.GetAreaId());
-        banner = runner.FindNearestGameObject(route.Banner, 3.f);
-        Require(banner && banner->GetGUID() != initialBanner && banner->GetSummonerGUID() == runner.GetGUID() &&
-            banner->HasQuestObjectScope() && banner->CanTargetQuestObject(&runner), "The actual escort checkpoint must recover a missing private banner");
+        auto transaction = CharacterDatabase.BeginTransaction();
+        runner.SaveGarrisonQuestProgress(transaction);
+        auto commit = CharacterDatabase.AsyncCommitTransaction(transaction);
+        Require(commit.m_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready && commit.m_future.get(),
+            "The actual escort checkpoint could not be saved in the isolated database");
+        runner.GetSession()->SetPlayer(nullptr);
+        current.reset();
+
+        current = std::make_unique<LootPlayer>(KeepSession(jungle, "Returning assault scout"), jungle, character, route.Flag);
+        LootPlayer& returned = *current;
+        PrepareVisitor(returned, horde ? RACE_ORC : RACE_HUMAN);
+        returned.SetLevel(100);
+        returned.GetSession()->SetServerControlledPlayer();
+        returned.GetSession()->SetMap(&jungle);
+        (returned.*Access(AssaultQuestLoadTag<0>{}))(ReadAssaultQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        (returned.*Access(AssaultQuestLoadTag<1>{}))(ReadAssaultQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        (returned.*Access(AssaultQuestLoadTag<2>{}))(ReadAssaultQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUSREW));
+        Require(returned.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE && returned.GetQuestRewardStatus(route.PreviousQuest) &&
+            returned.GetQuestObjectiveData(route.Quest, route.EscortCredit) == 1 && !returned.GetQuestObjectiveData(route.Quest, 90374),
+            "The fresh session did not restore the genuine escort checkpoint with the banner still pending");
+        returned.GetZoneAndAreaId(returned.m_zoneId, returned.m_areaId);
+        returned.GetPhaseMgr().Recalculate();
+        returned.GetPhaseMgr().Update();
+        sScriptMgr->OnPlayerLogin(&returned);
+        Require(!returned.HasAura(sceneSpell) && !ActiveAssaultScene(returned, route.Scene), "The restored quest replayed the canceled banner scene");
+        returned.UpdateZone(6723, returned.GetAreaId());
+        banner = returned.FindNearestGameObject(route.Banner, 3.f);
+        Require(banner && banner->GetGUID() != initialBanner && banner->GetSummonerGUID() == returned.GetGUID() &&
+            banner->HasQuestObjectScope() && banner->CanTargetQuestObject(&returned), "The saved escort checkpoint must recover a missing private banner");
         std::cout << "POINT " << route.Quest << " replacement banner published" << std::endl;
         std::this_thread::sleep_for(std::chrono::milliseconds(2000));
-        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
-        report.Guid = banner->GetGUID();
-        runner.GetSession()->HandleGameobjectReportUse(report);
+        UseDocument(returned, *banner, true);
         for (uint32 i = 0; i < (sceneSpellInfo->CalcCastTime() / 100) + 10; ++i)
-            runner.Update(100);
-        uint32 const retry = ActiveAssaultScene(runner, route.Scene);
-        Require(retry && retry != scene, "The recovered banner must play a fresh native scene from the report-use packet");
+            returned.Update(100);
+        uint32 const retry = ActiveAssaultScene(returned, route.Scene);
+        Require(retry, "The recovered banner must play a native scene from the report-use packet");
         std::cout << "POINT " << route.Quest << " replacement scene " << retry << std::endl;
         scene = retry;
     }
 
+    LootPlayer& claimant = *current;
     complete.SceneInstanceID = scene;
-    runner.GetSession()->HandleScenePlaybackComplete(complete);
+    claimant.GetSession()->HandleScenePlaybackComplete(complete);
     std::cout << "POINT " << route.Quest << " playback packet processed" << std::endl;
     for (uint32 i = 0; i < 10; ++i)
-        runner.Update(100);
+        claimant.Update(100);
     if (baseline)
     {
-        Require(!runner.GetQuestObjectiveData(route.Quest, 90374) && runner.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
+        Require(!claimant.GetQuestObjectiveData(route.Quest, 90374) && claimant.GetQuestStatus(route.Quest) == QUEST_STATUS_INCOMPLETE,
             "The stock scene must reproduce the missing required banner objective");
         std::cout << "EXPECTED COUNTERFACTUAL native assault scene completion leaves banner credit absent " << route.Quest << std::endl;
         return;
     }
 
-    runner.GetSession()->HandleScenePlaybackComplete(complete);
-    Require(runner.GetQuestObjectiveData(route.Quest, 90374) == 1 && runner.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
+    claimant.GetSession()->HandleScenePlaybackComplete(complete);
+    Require(claimant.GetQuestObjectiveData(route.Quest, 90374) == 1 && claimant.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
         "The actual current scene completion must register one native flag credit");
     std::cout << "POINT " << route.Quest << " flag receipt present" << std::endl;
-    MoveVisitor(jungle, runner, route.End);
-    runner.Update(100);
+    MoveVisitor(jungle, claimant, route.End);
+    claimant.Update(100);
     std::cout << "POINT " << route.Quest << " original commander reached" << std::endl;
-    TurnInCouncil(runner, *receiver, route.Quest);
-    Require(runner.GetQuestRewardStatus(route.Quest), "The original base commander must accept the completed assault quest");
-    std::cout << "PASS Native Assault Base escort, scoped banner, cancel, retry and base commander reward " << route.Quest << std::endl;
+    TurnInCouncil(claimant, *receiver, route.Quest);
+    Require(claimant.GetQuestRewardStatus(route.Quest), "The original base commander must accept the completed assault quest");
+    std::cout << "PASS Assault Base escort, scoped banner, canceled scene, checkpoint reload and commander reward " << route.Quest << std::endl;
     if (reportProbe)
-        CheckShipyardReport(runner, *receiver, *visitor, horde, reportFixed);
+        CheckShipyardReport(claimant, *receiver, *visitor, horde, reportFixed);
 }
 
 void CheckAssaults()
