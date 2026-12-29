@@ -125,10 +125,18 @@ void StartTrain(Train const& route, LootPlayer& player)
     Require(player.IsActiveQuest(route.Quest), "The Train Gang could not start after Derailment");
 }
 
-void PlantCharges(Train const& route, LootPlayer& player)
+constexpr unsigned AllCharges = (1u << std::size(Placements)) - 1;
+
+void PlantCharges(Train const& route, LootPlayer& player, unsigned charges = AllCharges)
 {
-    for (auto const& placement : Placements)
+    for (std::size_t index = 0; index < std::size(Placements); ++index)
     {
+        auto const& placement = Placements[index];
+        if (!(charges & (1u << index)))
+        {
+            Require(!player.GetQuestObjectiveData(route.Quest, placement.Actor), "A different planting spell credited an unplanted charge");
+            continue;
+        }
         auto& charge = TrainActor(player, placement.Actor, placement.Spawn);
         Require(player.GetPhases().count(3882) && player.InSamePhase(&charge), "The native charge is outside the player's train phase");
         WorldPackets::Spells::SpellClick click{WorldPacket(CMSG_SPELL_CLICK)};
@@ -137,6 +145,10 @@ void PlantCharges(Train const& route, LootPlayer& player)
         Tick(player, 10000);
         Require(player.GetQuestObjectiveData(route.Quest, placement.Actor) == 1, "The native planting spell did not credit its charge");
     }
+
+    for (std::size_t index = 0; index < std::size(Placements); ++index)
+        Require(player.GetQuestObjectiveData(route.Quest, Placements[index].Actor) == ((charges >> index) & 1u),
+            "The native planting spells did not preserve the exact set of planted charges");
 }
 
 GameObject& ClickDetonator(Train const& route, LootPlayer& player, bool reportUse = false)
@@ -239,19 +251,40 @@ void CheckTrainRoutes()
     CheckTrain(HordeTrain, horde);
 }
 
+void CheckIncompleteChargeSets(Train const& route, LootPlayer& player)
+{
+    for (unsigned charges = 0; charges < AllCharges; ++charges)
+    {
+        StartTrain(route, player);
+        PlantCharges(route, player, charges);
+        ClickDetonator(route, player);
+        ClickDetonator(route, player, true);
+        Require(!player.GetQuestObjectiveData(route.Quest, route.Detonator) &&
+            !player.GetQuestObjectiveData(route.Quest, RoarkCredit) && !player.HasAura(183148),
+            "The faction detonator fired without all three planted charges");
+
+        WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
+        abandon.Entry = player.FindQuestSlot(route.Quest);
+        player.GetSession()->HandleQuestLogRemoveQuest(abandon);
+        Require(player.GetQuestStatus(route.Quest) == QUEST_STATUS_NONE, "Abandoning the partial charge set did not clear the quest");
+    }
+    std::cout << "PASS train " << route.Quest << " rejects all seven incomplete charge sets on both detonator packet paths\n";
+}
+
 void CheckTrainAdmission()
 {
     LoadTrain();
     GameTime::UpdateGameTimers();
     Position const origin{8653.f, 426.f, 12.5f};
     Map earlyMap(MapId, 340, 0, DIFFICULTY_NONE);
-    LootPlayer early(KeepSession(earlyMap, "Premature train guest"), earlyMap, 360477, origin);
-    PrepareVisitor(early, RACE_HUMAN);
-    early.SetLevel(100);
-    StartTrain(AllianceTrain, early);
-    ClickDetonator(AllianceTrain, early);
-    Require(!early.GetQuestObjectiveData(AllianceTrain.Quest, AllianceTrain.Detonator) &&
-        !early.GetQuestObjectiveData(AllianceTrain.Quest, RoarkCredit), "An Alliance detonator credited an unplanted train");
+    LootPlayer alliance(KeepSession(earlyMap, "Alliance partial train"), earlyMap, 360477, origin);
+    LootPlayer horde(KeepSession(earlyMap, "Horde partial train"), earlyMap, 360473, origin);
+    PrepareVisitor(alliance, RACE_HUMAN);
+    PrepareVisitor(horde, RACE_ORC);
+    alliance.SetLevel(100);
+    horde.SetLevel(100);
+    CheckIncompleteChargeSets(AllianceTrain, alliance);
+    CheckIncompleteChargeSets(HordeTrain, horde);
 
     Map sharedMap(MapId, 341, 0, DIFFICULTY_NONE);
     LootPlayer first(KeepSession(sharedMap, "First ready train guest"), sharedMap, 360478, origin);
@@ -270,7 +303,7 @@ void CheckTrainAdmission()
         Require(player->GetQuestObjectiveData(AllianceTrain.Quest, AllianceTrain.Detonator) == 1 &&
             player->GetQuestObjectiveData(AllianceTrain.Quest, RoarkCredit) == 1,
             "Neither ready player should block the other at the original detonator");
-    std::cout << "PASS unplanted train and concurrent native detonator use on both packet paths\n";
+    std::cout << "PASS concurrent Alliance detonator use and duplicate click on both packet paths\n";
 }
 
 void CheckTrainRetry()
@@ -279,7 +312,7 @@ void CheckTrainRetry()
     GameTime::UpdateGameTimers();
     Position const origin{8653.f, 426.f, 12.5f};
     Map map(MapId, 342, 0, DIFFICULTY_NONE);
-    LootPlayer horde(KeepSession(map, "Horde train retry"), map, 360476, origin);
+    LootPlayer horde(KeepSession(map, "Horde train retry"), map, 360474, origin);
     PrepareVisitor(horde, RACE_ORC);
     horde.SetLevel(100);
     StartTrain(HordeTrain, horde);
