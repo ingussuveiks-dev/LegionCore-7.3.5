@@ -1,0 +1,13 @@
+# Breaking Badness cīņas ieskaite un atkārtošana
+
+Darba datubāzē `Breaking Badness` (`37836`) prasa nodotu `Orb of Dominion` (`37834`). Khadgara dialoga izvēle `7` sāk ainu `950` ar pakotni `1384`. Pēc 49 sekunžu auras dabiskām beigām un ierašanās Garonas pagalmā personīgo dēmonu `90674` izsauc burvestība `180347`. Migrācija `2026_12_19_44_talador_breaking_badness.sql` ir `RELEASED` ar SHA-1 `45CDDD4EFF1923BE84B7F322569573318BEC4538`. Izvietotās būves kartē pārbaudītas auras dabiskā noslēguma un dēmona nāves funkcijas no `zone_talador.obj`.
+
+Testā abām frakcijām tika izsaukti neatkarīgi 100. līmeņa dēmoni ar 685 012 dzīvības punktiem. Pārbaudīta izskata kopēšana, izskata atjaunošanās zem divām trešdaļām dzīvības, personīgās miglas palēninājums un tā noņemšana, izejot no miglas. Cits spēlētājs nevarēja kaitēt svešam dēmonam. Dēmona nāve izmantota no pašas bojājumu apstrādes gan pēc spēlētāja pēdējā sitiena, gan pēc peta viena sitiena. Abos gadījumos uzvaras aura nonāca pie attiecīgā spēlētāja. Ieskaite `1` parādījās pēc noslēguma intervāla un ainas pabeigšanas. Atkārtota pabeigšana nedeva papildu ieskaiti. Abām frakcijām pārbaudīta nodošana Khadgaram un `To Gul’dan!` piedāvājums.
+
+Pēc ainas atcelšanas pirms cīņas jauns mēģinājums izsauca savu dēmonu. Vēlreiz atceļot jau sāktu cīņu, dēmons un tā migla pazuda bez ieskaites. Atkārtotajai ainai bija jauns instances identifikators, un iepriekšējās ainas pabeigšana to neietekmēja. Pēc servera izrakstīšanās un pieteikšanās apstrādes varēja sākt vēl vienu mēģinājumu. Priekšlaicīga ainas pabeigšana un nepabeigta laika aura ieskaiti nedeva.
+
+Darbam pietika ar esošo servera izpildfailu un darba datiem. Paplašināta servera regresijas pārbaude. Pirmajā testa kompilācijā izlabots testa izsaukuma nosaukums `getVictim()`. Izolētajā datubāzē dzēstas četras sintētiskas kvesta atlīdzības rindas, un datubāze korekti apturēta. Klientā vēl jāpārbauda īstā cīņas norise, kameras darbs, miglas izskats un skaņa.
+
+Darba serveris ar `worldserver.exe` SHA-256 `D8B931B4F7D6D5465A27F11DEB35B0ADB2AFCB88F0642CFB2D82DCBAD36E8A5D` sasniedza gatavību un tika korekti apturēts ar izejas kodu `0`. Pārbaudēs un palaišanā nebija jaunu servera brīdinājumu vai kļūdu, avāriju vai ierakstu `DBErrors.log`.
+
+Arhīvā `build-extractors/bin/Release/fixed/2026-12-29-breaking-combat` pārbaudītas 58 datnes. Saraksta `diagnostics-manifest.csv` SHA-256 ir `81F28FB38911B76F723DF597DF540CAE1231FFE1F3F45716EB76180E14AA2D30`. Izdzēsti trīs liekie testa būves faili, kopā 66 213 784 baiti. Saraksta `deleted-build-files.csv` SHA-256 ir `15CDD85A511BF8B351B2EED534E09CF3D87B4B680E2422570590A9FF1DCAF212`.

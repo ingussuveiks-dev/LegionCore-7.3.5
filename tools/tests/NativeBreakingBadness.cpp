@@ -111,14 +111,18 @@ void CheckBreakingBadness()
     }
     Finish(canceled, cancelScene, true);
     CheckClean(canceled);
+    auto const interruptedFight = Start(canceled, *khadgar, BreakingBadnessScene, StartAura, Option);
+    Tick(canceled, 250);
     observer.RemoveAurasDueToSpell(Timing);
     MoveVisitor(tower, alliance, Courtyard);
     MoveVisitor(tower, horde, Courtyard);
     MoveVisitor(tower, observer, Courtyard);
+    MoveVisitor(tower, canceled, Courtyard);
     std::cout << "POINT Waiting for the native timing aura before the demon's arrival" << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(50));
     Tick(alliance, 49100);
     Tick(horde, 49100);
+    Tick(canceled, 49100);
     horde.AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
     khadgar->AI()->UpdateAI(1100);
     Require(!PersonalDemon(horde), "The private encounter started while the Horde owner was flying");
@@ -134,6 +138,18 @@ void CheckBreakingBadness()
         humanDemon->HasQuestObjectScope() && humanDemon->getLevel() == 100 &&
         humanDemon->GetMaxHealth() >= 650000 && humanDemon->GetMaxHealth() <= 720000,
         "The native spell did not publish independent hostile level-100 demons after genuine expiry");
+
+    auto* interruptedDemon = PersonalDemon(canceled);
+    Require(interruptedDemon && interruptedDemon->getVictim() == &canceled,
+        "The restarted scene did not begin its real private combat");
+    interruptedDemon->AI()->UpdateAI(7500);
+    Require(interruptedDemon->GetAreaObject(Fog), "The interrupted fight did not publish its own fog");
+    auto const interruptedDemonGuid = interruptedDemon->GetGUID();
+    Finish(canceled, interruptedFight, true);
+    CheckClean(canceled);
+    auto* remainingDemon = tower.GetCreature(interruptedDemonGuid);
+    Require((!remainingDemon || !remainingDemon->GetAreaObject(Fog)) && !canceled.GetQuestObjectiveData(BreakingBadnessQuest, BreakingBadnessCredit),
+        "Canceling live combat left the private fog or granted credit");
 
     auto const before = humanDemon->GetHealth();
     observer.DealDamage(humanDemon, before);
@@ -154,19 +170,32 @@ void CheckBreakingBadness()
 
     alliance.DealDamage(humanDemon, humanDemon->CountPctFromMaxHealth(40));
     Require(humanDemon->IsAlive() && !humanDemon->HasAura(Copy), "The original guise did not revert below two-thirds health");
-    alliance.Kill(humanDemon, false);
+    alliance.DealDamage(humanDemon, humanDemon->GetHealth());
     {
         LootPet pet(horde, tower);
         pet.*Access(CoinPetOwner{}) = true;
-        pet.Kill(orcDemon, false);
+        pet.DealDamage(orcDemon, orcDemon->GetHealth());
     }
-    Require(alliance.HasAura(Victory) && horde.HasAura(Victory) && !observer.HasAura(Victory) &&
+    Require(!humanDemon->IsAlive() && !orcDemon->IsAlive() && alliance.HasAura(Victory) && horde.HasAura(Victory) && !observer.HasAura(Victory) &&
         ConditionMgr::IsPlayerMeetingCondition(&alliance, 32419) && ConditionMgr::IsPlayerMeetingCondition(&horde, 32419),
         "The real player and pet kills did not publish the exact native victory condition");
     Require(!alliance.GetQuestObjectiveData(BreakingBadnessQuest, BreakingBadnessCredit) &&
         !horde.GetQuestObjectiveData(BreakingBadnessQuest, BreakingBadnessCredit), "The demon's death skipped the authored outro");
     std::cout << "POINT Owned player and pet kills acknowledged, waiting for the authored outro" << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(36));
+
+    MoveVisitor(tower, canceled, TowerPoint);
+    Tick(canceled, 6000);
+    auto const retry = Start(canceled, *khadgar, BreakingBadnessScene, StartAura, Option);
+    Finish(canceled, interruptedFight);
+    Require(retry != interruptedFight && canceled.HasAura(StartAura) && (canceled.*Access(SceneInstancesTag{})).count(retry),
+        "The interrupted combat's playback packet changed the replacement scene");
+    sScriptMgr->OnPlayerBeforeLogout(&canceled);
+    sScriptMgr->OnPlayerLogin(&canceled);
+    CheckClean(canceled);
+    auto const afterLogin = Start(canceled, *khadgar, BreakingBadnessScene, StartAura, Option);
+    Finish(canceled, afterLogin, true);
+    CheckClean(canceled);
 
     Finish(observer, withoutFight);
     CheckClean(observer);
@@ -188,7 +217,7 @@ void CheckBreakingBadness()
         Accept(*player, *khadgar, 37964);
         Require(player->IsActiveQuest(37964), "Khadgar did not offer To Gul'dan! after Garona was freed");
     }
-    std::cout << "PASS Breaking Badness native player and pet victories, private Mind Fog, outro and Khadgar handoff\n";
+    std::cout << "PASS Breaking Badness lethal player and pet hits, private Mind Fog, live combat retry, logout retry and Khadgar handoff\n";
 }
 }
 
