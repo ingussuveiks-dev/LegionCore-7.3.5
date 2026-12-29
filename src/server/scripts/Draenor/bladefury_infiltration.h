@@ -428,6 +428,8 @@ class player_bladefury_infiltration : public PlayerScript
 public:
     player_bladefury_infiltration() : PlayerScript("player_bladefury_infiltration") { }
 
+    void OnLogin(Player* player) override { RestoreGaronaRecruitment(*player); }
+
     void OnMapChanged(Player* player) override
     {
         if (player->GetMapId() != MapId)

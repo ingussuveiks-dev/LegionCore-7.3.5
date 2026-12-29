@@ -3605,6 +3605,38 @@ void BladefuryInfiltration::AcknowledgeMovie(Player& player, bool complete)
 
 namespace
 {
+bool GrantGaronaFollower(Player& player, Garrison& garrison)
+{
+    using namespace BladefuryInfiltration;
+    if (garrison.GetFollowerByID(GaronaFollower))
+        return true;
+
+    SpellCastResult const cast = player.CastSpell(&player, GaronaRecruitSpell, true);
+    if (cast == SPELL_CAST_OK && garrison.GetFollowerByID(GaronaFollower))
+        return true;
+
+    TC_LOG_ERROR("quest", "My Garona: reward spell did not recruit the follower for %s (cast result %u)",
+        player.GetGUID().ToString().c_str(), unsigned(cast));
+    return false;
+}
+}
+
+void BladefuryInfiltration::RestoreGaronaRecruitment(Player& player)
+{
+    if (!player.GetQuestRewardStatus(GaronaRecruitQuest) || !player.GetQuestRewardStatus(Quest))
+        return;
+    auto* garrison = player.GetGarrisonPtr();
+    if (!garrison || !garrison->HasGarrison(GARRISON_TYPE_GARRISON) || garrison->GetFollowerByID(GaronaFollower) ||
+        !GrantGaronaFollower(player, *garrison))
+        return;
+
+    auto transaction = CharacterDatabase.BeginTransaction();
+    garrison->SaveToDB(transaction);
+    CharacterDatabase.CommitTransaction(transaction);
+}
+
+namespace
+{
 Position const KezanYachtDeck{-7850.07f, 1840.47f, 7.579f};
 constexpr uint32 KezanMoviePlaying = 1;
 constexpr uint32 KezanMovieTimeout = 150 * IN_MILLISECONDS;
@@ -22162,6 +22194,21 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
         if (!quartermaster || !SealingFate::CanClaimArmory(*this, *quartermaster, quest))
             return;
     }
+    Garrison* garonaGarrison = nullptr;
+    if (quest_id == BladefuryInfiltration::GaronaRecruitQuest)
+    {
+        auto* recruiter = questGiver ? questGiver->ToCreature() : nullptr;
+        if (!recruiter || !BladefuryInfiltration::IsRecruiter(recruiter->GetMapId(), recruiter->GetEntry(), recruiter->GetDBTableGUIDLow()) ||
+            GetNPCIfCanInteractWith(recruiter->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) != recruiter || !CanRewardQuest(quest, reward, false))
+            return;
+        if (quest->RewardSpell != BladefuryInfiltration::GaronaRecruitSpell)
+        {
+            TC_LOG_ERROR("quest", "My Garona: expected recruitment reward spell %u, found %d",
+                BladefuryInfiltration::GaronaRecruitSpell, quest->RewardSpell);
+            return;
+        }
+        garonaGarrison = _garrison;
+    }
 
     // Automatic tasks bypass the usual turn-in admission. Reject an expired,
     // removed or already rewarded rotation before consuming anything or
@@ -22171,6 +22218,8 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
 
     CharacterDatabaseTransaction rewardTrans = CharacterDatabase.BeginTransaction();
     if (shipyard && !GetGarrison()->BuildShipyard(rewardTrans))
+        return;
+    if (garonaGarrison && !GrantGaronaFollower(*this, *garonaGarrison))
         return;
 
     //this THING should be here to protect code from quest, which cast on player far teleport as a reward
@@ -22483,6 +22532,8 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
     bool const changedShipyard = upgradedGarrison && upgradedGarrison->UpgradeShipyard(shipyardUpgrade->Level);
     if (changedShipyard)
         upgradedGarrison->SaveToDB(rewardTrans);
+    if (garonaGarrison)
+        garonaGarrison->SaveToDB(rewardTrans);
     CharacterDatabase.CommitTransaction(rewardTrans);
     if (changedShipyard)
         upgradedGarrison->SendInfo();
@@ -22490,7 +22541,7 @@ void Player::RewardQuestInternal(Quest const* quest, uint32 reward, Object* ques
     // cast spells after mark quest complete (some spells have quest completed state requirements in spell_area data)
     if (quest->RewardSpell > 0)
     {
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(quest->RewardSpell);
+        SpellInfo const* spellInfo = garonaGarrison ? nullptr : sSpellMgr->GetSpellInfo(quest->RewardSpell);
         if (spellInfo && questGiver)
         {
             if (questGiver->IsUnit() &&
