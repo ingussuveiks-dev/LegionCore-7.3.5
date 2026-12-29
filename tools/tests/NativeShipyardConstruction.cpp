@@ -7,17 +7,18 @@ namespace
 {
 constexpr uint32 ShipyardResources = 824, ShipyardCost = 150;
 constexpr uint32 ShipyardPlot = 98, ShipyardBuilding = 205;
+constexpr uint32 GoldReserve = 17, ResourceReserve = 11;
 
 struct Construction
 {
     Council const& Faction;
     DraenorShipwright::Shipyard const& Dock;
-    uint32 ExteriorPhase;
+    uint32 ExteriorPhase, Introduction, Foreman, ForemanSpawn;
     float ApproachX, ApproachY, ApproachZ;
 };
 
-constexpr Construction AllianceConstruction{AllianceCouncil, DraenorShipwright::AllianceShipyard, 4330, 2136.0f, 404.0f, 16.35f};
-constexpr Construction HordeConstruction{HordeCouncil, DraenorShipwright::HordeShipyard, 3400, 5514.0f, 5028.0f, 12.92f};
+constexpr Construction AllianceConstruction{AllianceCouncil, DraenorShipwright::AllianceShipyard, 4330, 39082, 93822, 25394109, 2136.0f, 404.0f, 16.35f};
+constexpr Construction HordeConstruction{HordeCouncil, DraenorShipwright::HordeShipyard, 3400, 39236, 94789, 25394111, 5514.0f, 5028.0f, 12.92f};
 
 PreparedQueryResult ReadGarrisonRow(CharacterDatabaseStatements statementId, uint32 character)
 {
@@ -38,30 +39,34 @@ PreparedQueryResult ReadGarrisonRow(CharacterDatabaseStatements statementId, uin
 void LoadConstruction()
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(11039635,11317734)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38259,38574)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature SELECT * FROM legion_world.creature WHERE guid IN(11039635,11317734) OR guid BETWEEN 25394109 AND 25394112");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_queststarter SELECT * FROM legion_world.creature_queststarter WHERE quest IN(38259,38574,39054,39082,39236,39241)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_questender SELECT * FROM legion_world.creature_questender WHERE quest IN(38259,38574)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE phase_definitions SELECT * FROM legion_world.phase_definitions WHERE (zoneId=6719 AND entry=10) OR (zoneId=6720 AND entry=50)");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE SourceTypeOrReferenceId=23 "
-        "AND ((SourceGroup=6719 AND SourceEntry=10) OR (SourceGroup=6720 AND SourceEntry=50))");
-    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37889,38258,38259,38435,38573,38574)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE conditions SELECT * FROM legion_world.conditions WHERE (SourceTypeOrReferenceId=23 "
+        "AND ((SourceGroup=6719 AND SourceEntry=10) OR (SourceGroup=6720 AND SourceEntry=50))) "
+        "OR (SourceTypeOrReferenceId IN(19,20) AND SourceEntry IN(39054,39082,39236,39241))");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template SELECT * FROM legion_world.quest_template WHERE ID IN(37889,38258,38259,38435,38573,38574,39054,39082,39236,39241)");
+    WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE quest_template_addon SELECT * FROM legion_world.quest_template_addon WHERE ID IN(38259,38574,39054,39082,39236,39241)");
     WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE spell_target_position SELECT * FROM legion_world.spell_target_position WHERE ID IN(185915,186007)");
-    for (char const* table : {"creature", "creature_queststarter", "creature_questender", "phase_definitions", "conditions", "quest_template", "spell_target_position"})
+    for (char const* table : {"creature", "creature_queststarter", "creature_questender", "phase_definitions", "conditions", "quest_template", "quest_template_addon", "spell_target_position"})
     {
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
         Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The construction probe requires isolated data");
     }
     ApplyMigration(std::getenv("LEGION_SHIPYARD_CONSTRUCTION_UPDATE"));
+    auto const* introUpdate = std::getenv("LEGION_DRY_DOCK_UPDATE");
+    ApplyMigration(introUpdate);
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
     if (!std::getenv("LEGION_SHIPYARD_CONSTRUCTION_BASELINE"))
         sSpellMgr->LoadSpellTargetPositions();
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
-    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37889,38258,38259,38435,38573,38574)");
-    LoadBarrensQuests(sql.c_str(), 6);
-    auto predecessors = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(38259,38574)");
-    Require(predecessors && predecessors->GetRowCount() == 2, "The original construction prerequisites are missing");
+    sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN(37889,38258,38259,38435,38573,38574,39054,39082,39236,39241)");
+    LoadBarrensQuests(sql.c_str(), 10);
+    auto predecessors = WorldDatabase.Query("SELECT ID,PrevQuestID FROM quest_template_addon WHERE ID IN(38259,38574,39082,39236) AND PrevQuestID<>0");
+    Require(predecessors && predecessors->GetRowCount() == (introUpdate ? 4 : 2), "The construction and dry dock prerequisites are missing");
     do
     {
         auto* fields = predecessors->Fetch();
@@ -82,8 +87,8 @@ void LoadConstruction()
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     ObjectAccessor::SetGuidSize(HighGuid::Player, 360550);
-    ObjectAccessor::SetGuidSize(HighGuid::Creature, 11317800);
-    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(11317750);
+    ObjectAccessor::SetGuidSize(HighGuid::Creature, 25394200);
+    sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(25394150);
     sObjectMgr->LoadCreatures();
     auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
     std::unordered_map<uint32, std::vector<uint32>> const maps{{Draenor, {}}, {DraenorShipwright::AllianceShipyardMap, {}}, {DraenorShipwright::HordeShipyardMap, {}}};
@@ -134,6 +139,11 @@ void CheckConstruction(Construction const& route)
     traveler.SetRewardedQuest(dock.Report);
     Require(quest && (baseline || !traveler.CanTakeQuest(quest, false)), "Construction opened without an owned garrison");
     OwnSite(traveler, route.Faction.Map);
+    auto siteSave = CharacterDatabase.BeginTransaction();
+    traveler.GetGarrison()->SaveToDB(siteSave);
+    auto siteCommit = CharacterDatabase.AsyncCommitTransaction(siteSave);
+    Require(siteCommit.m_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready && siteCommit.m_future.get(),
+        "The existing garrison site could not be saved in the isolated database");
     Require(quest && traveler.CanTakeQuest(quest, false), "The matching construction quest did not open after the real report");
     Require(baseline || !sMapMgr->CanPlayerEnter(dock.DockMap, &traveler, false), "The unfinished shipyard admitted its future owner");
     traveler.AddQuestAndCheckCompletion(quest, &traveler);
@@ -162,12 +172,15 @@ void CheckConstruction(Construction const& route)
         Require(!traveler.GetQuestRewardStatus(dock.Quest) && traveler.GetCurrency(ShipyardResources) == ShipyardCost && traveler.GetMoney() == ShipyardCost * GOLD,
             "A direct reward without the coastal surveyor charged for construction");
     }
+    traveler.SetMoney((ShipyardCost + GoldReserve) * GOLD);
+    traveler.ModifyCurrency(ShipyardResources, ResourceReserve * sDB2Manager.GetCurrencyPrecision(ShipyardResources));
     TurnInCouncil(traveler, *roark, dock.Quest);
     auto* built = traveler.GetGarrison()->GetPlot(ShipyardPlot);
     std::cout << "POINT construction " << dock.Quest << " reward " << traveler.GetQuestRewardStatus(dock.Quest)
         << " building " << (built && built->BuildingInfo.PacketInfo ? built->BuildingInfo.PacketInfo->GarrBuildingID : 0)
         << " resources " << traveler.GetCurrency(ShipyardResources) << " money " << traveler.GetMoney() << '\n';
-    Require(traveler.GetQuestRewardStatus(dock.Quest) && !traveler.GetMoney() && !traveler.GetCurrency(ShipyardResources),
+    Require(traveler.GetQuestRewardStatus(dock.Quest) && traveler.GetMoney() == GoldReserve * GOLD &&
+        traveler.GetCurrency(ShipyardResources) == ResourceReserve,
         "Roark did not process the genuine construction turn-in at the original cost");
     if (baseline)
     {
@@ -178,6 +191,8 @@ void CheckConstruction(Construction const& route)
     Require(built && built->BuildingInfo.PacketInfo && built->BuildingInfo.PacketInfo->Active &&
         built->BuildingInfo.PacketInfo->GarrBuildingID == ShipyardBuilding, "The genuine turn-in did not activate the shipyard");
     TurnInCouncil(traveler, *roark, dock.Quest);
+    Require(traveler.GetMoney() == GoldReserve * GOLD && traveler.GetCurrency(ShipyardResources) == ResourceReserve,
+        "A duplicate turn-in charged the remaining gold or resources");
     auto buildings = ReadGarrisonRow(CHAR_SEL_CHARACTER_GARRISON_BUILDINGS, character);
     Require(buildings && buildings->GetRowCount() == 1 && buildings->Fetch()[0].GetUInt32() == ShipyardPlot &&
         buildings->Fetch()[1].GetUInt32() == ShipyardBuilding && buildings->Fetch()[3].GetBool(), "The paid plot was not stored exactly once");
@@ -210,6 +225,19 @@ void CheckConstruction(Construction const& route)
     traveler.UpdateDraenorGarrisonMap(dock.ShoreArea);
     AcknowledgeDockTransfer(traveler, builtDock);
     Require(traveler.GetAreaId() == dock.DockArea, "A paid owner could not re-enter across the original coastal terrain");
+    if (std::getenv("LEGION_DRY_DOCK_UPDATE"))
+    {
+        auto const* foremanSpawn = sObjectMgr->GetCreatureData(route.ForemanSpawn);
+        Require(foremanSpawn && foremanSpawn->id == route.Foreman && foremanSpawn->areaId == dock.DockArea,
+            "The built shipyard did not load the faction foreman's placement");
+        MoveVisitor(builtDock, traveler, Position{foremanSpawn->posX, foremanSpawn->posY, foremanSpawn->posZ, foremanSpawn->orientation});
+        auto* foreman = builtDock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(dock.DockMap, route.Foreman, route.ForemanSpawn));
+        Require(foreman && foreman->hasQuest(route.Introduction), "The faction foreman did not offer the dry dock introduction");
+        Accept(traveler, *foreman, route.Introduction);
+        Require(traveler.GetQuestStatus(route.Introduction) == QUEST_STATUS_COMPLETE && !traveler.GetQuestRewardStatus(route.Introduction),
+            "After the paid construction and arrival, the original owner could not accept Let's Get To Work");
+        std::cout << "PASS Paid owner accepted Let's Get To Work at the built shipyard " << route.Introduction << '\n';
+    }
     std::cout << "PASS Native paid construction, movie, worldport and dock re-entry " << dock.Quest << '\n';
 }
 
