@@ -612,8 +612,18 @@ private:
     bool CanContinue(Player& player, Attempt const& attempt) const
     {
         Chapter const& chapter = *attempt.Route;
-        return player.CanContact() && CanWatch(player, chapter) && player.HasAura(chapter.StartSpell) &&
-            player.GetQuestCancellationReceipt(chapter.Quest) == attempt.Receipt && GetMSTimeDiffToNow(attempt.Start) < chapter.Timeout;
+        if (!player.CanContact() || !CanWatch(player, chapter) || !player.HasAura(chapter.StartSpell) ||
+            player.GetQuestCancellationReceipt(chapter.Quest) != attempt.Receipt || GetMSTimeDiffToNow(attempt.Start) >= chapter.Timeout)
+            return false;
+
+        if (&chapter == &KirinTor)
+        {
+            auto* beam = me->GetMap()->GetCreature(attempt.Beam);
+            auto const* column = beam && beam->IsAlive() && !beam->IsDespawn() ? beam->GetAreaObject(chapter.Beam->Spell) : nullptr;
+            return column && column->IsInWorld() && !column->IsQuestObjectExpired();
+        }
+
+        return true;
     }
 
     std::unordered_map<ObjectGuid, Attempt> _waiting;

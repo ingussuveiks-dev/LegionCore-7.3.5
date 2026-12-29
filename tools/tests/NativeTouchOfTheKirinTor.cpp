@@ -44,6 +44,16 @@ void UseColumn(LootPlayer& player, LootPlayer& witness)
         "Entering the real column did not satisfy the original scene condition");
 }
 
+void RemoveColumn(LootPlayer& player)
+{
+    auto* beam = PersonalBeam(player);
+    Require(beam && beam->GetAreaObject(BeamSpell) && player.HasAura(Light, beam->GetGUID()),
+        "The column-loss test needs a real column and its owner's aura");
+    beam->RemoveAreaObject(BeamSpell);
+    Require(!beam->GetAreaObject(BeamSpell) && player.HasAura(Light, beam->GetGUID()),
+        "Removing the native area trigger did not preserve the stale light aura");
+}
+
 void ClaimKirinTorRing(LootPlayer& player, Creature& tower, bool fullBags)
 {
     auto const* choices = sDB2Manager.GetQuestPackageItems(605);
@@ -97,7 +107,8 @@ void CheckKirinTorUpgrade()
     LootPlayer horde(KeepSession(tower, "Horde Kirin Tor ritual"), tower, 360072, TowerPoint);
     LootPlayer witness(KeepSession(tower, "Kirin Tor no-beam witness"), tower, 360073, TowerPoint);
     LootPlayer late(KeepSession(tower, "Kirin Tor late beam"), tower, 360074, TowerPoint);
-    for (auto* player : {&alliance, &horde, &witness, &late})
+    LootPlayer lost(KeepSession(tower, "Kirin Tor removed column"), tower, 360075, TowerPoint);
+    for (auto* player : {&alliance, &horde, &witness, &late, &lost})
     {
         PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
         player->SetLevel(100);
@@ -118,6 +129,22 @@ void CheckKirinTorUpgrade()
         Require(!alliance.HasAura(Ritual) && !PersonalBeam(alliance) && !alliance.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit),
             "The old quest unexpectedly ran the original ring ritual");
         std::cout << "EXPECTED COUNTERFACTUAL the native ring upgrade had no scene or private column caller\n";
+        return;
+    }
+
+    if (std::getenv("LEGION_KIRIN_TOR_COLUMN_LOSS_BASELINE"))
+    {
+        uint32 const attempt = Start(lost, *khadgar, KirinTorScene, Ritual, RitualOption);
+        UseColumn(lost, witness);
+        RemoveColumn(lost);
+        khadgar->AI()->UpdateAI(1000);
+        Require(lost.HasAura(Ritual) && PersonalBeam(lost), "The old build unexpectedly canceled the ritual when the column disappeared");
+        std::cout << "POINT the old ritual is still active with only the stale light aura" << std::endl;
+        std::this_thread::sleep_for(std::chrono::seconds(47));
+        Finish(lost, attempt);
+        Require(lost.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit) == 1 && lost.CanRewardQuest(quest, false),
+            "The old build did not reproduce credit from a removed column");
+        std::cout << "EXPECTED COUNTERFACTUAL the removed column blocked retry and its stale aura still admitted the ring reward\n";
         return;
     }
 
@@ -142,15 +169,36 @@ void CheckKirinTorUpgrade()
 
     AtTower(alliance, TowerPoint);
     AtTower(witness, TowerPoint);
+    uint32 const removed = Start(alliance, *khadgar, KirinTorScene, Ritual, RitualOption);
+    UseColumn(alliance, witness);
+    RemoveColumn(alliance);
+    khadgar->AI()->UpdateAI(1000);
+    Require(!alliance.HasAura(Ritual) && !alliance.HasAura(Light) && !PersonalBeam(alliance) &&
+        !alliance.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit), "A removed column left a blocked or credited ritual");
+
+    uint32 const disconnected = Start(horde, *khadgar, KirinTorScene, Ritual, RitualOption);
+    UseColumn(horde, witness);
+    sScriptMgr->OnPlayerBeforeLogout(&horde);
+    sScriptMgr->OnPlayerLogin(&horde);
+    Finish(horde, disconnected);
+    Require(!horde.HasAura(Ritual) && !horde.HasAura(Light) && !PersonalBeam(horde) &&
+        !horde.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit), "Logout retained the old column or awarded credit");
+
+    AtTower(alliance, TowerPoint);
+    AtTower(horde, TowerPoint);
+    AtTower(witness, TowerPoint);
     uint32 const human = Start(alliance, *khadgar, KirinTorScene, Ritual, RitualOption);
     uint32 const orc = Start(horde, *khadgar, KirinTorScene, Ritual, RitualOption);
     uint32 const withoutBeam = Start(witness, *khadgar, KirinTorScene, Ritual, RitualOption);
     uint32 const delayedBeam = Start(late, *khadgar, KirinTorScene, Ritual, RitualOption);
+    uint32 const lostBeam = Start(lost, *khadgar, KirinTorScene, Ritual, RitualOption);
     Finish(alliance, first);
+    Finish(alliance, removed);
     Require(alliance.HasAura(Ritual) && !alliance.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit),
         "An earlier playback changed the replacement ritual");
     UseColumn(alliance, witness);
     UseColumn(horde, witness);
+    UseColumn(lost, witness);
     Require(!witness.HasAura(Light), "A player in overlapping columns picked up another attempt's light");
     AtTower(witness, TowerPoint);
     std::cout << "POINT matching native columns reached, waiting for the authored pacing" << std::endl;
@@ -160,6 +208,13 @@ void CheckKirinTorUpgrade()
     UseColumn(late, witness);
     Finish(late, delayedBeam);
     Require(!late.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit), "Full playback with a late beam skipped the native epilogue interval");
+    RemoveColumn(lost);
+    Finish(lost, lostBeam);
+    Require(!lost.GetQuestObjectiveData(KirinTorQuest, KirinTorCredit) && !lost.HasAura(Ritual) && !lost.HasAura(Light) &&
+        !PersonalBeam(lost), "Mature playback credited a removed column before the next Khadgar update");
+    AtTower(lost, TowerPoint);
+    uint32 const retried = Start(lost, *khadgar, KirinTorScene, Ritual, RitualOption);
+    Finish(lost, retried, true);
 
     for (auto const& [player, id] : {std::pair{&alliance, human}, std::pair{&horde, orc}})
     {
