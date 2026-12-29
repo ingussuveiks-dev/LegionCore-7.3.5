@@ -24,6 +24,77 @@ Creature* PersonalAftermath(LootPlayer& player, uint32 entry)
     return nullptr;
 }
 
+void CheckSavedSecondScrying(Map& tower, Creature& khadgar, bool baseline)
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE()");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char", "Second scrying reload needs the private character schema");
+    auto occupied = CharacterDatabase.Query("SELECT "
+        "(SELECT COUNT(*) FROM character_queststatus WHERE guid IN(360054,360055)) + "
+        "(SELECT COUNT(*) FROM character_queststatus_objectives WHERE guid IN(360054,360055))");
+    Require(occupied && !occupied->Fetch()[0].GetUInt64(), "Second scrying reload IDs already have saved progress");
+    struct SavedRows
+    {
+        ~SavedRows()
+        {
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus_objectives WHERE guid=360055 AND quest=36005 AND account=0");
+            CharacterDatabase.DirectExecute("DELETE FROM character_queststatus WHERE guid IN(360054,360055) AND quest=36005 AND account=0");
+        }
+    } rows;
+
+    auto const* quest = sQuestDataStore->GetQuestTemplate(SecondScryingQuest);
+    Require(quest && quest->GetObjectives().size() == 1 && quest->GetObjectives().front().ObjectID == SecondScryingCredit &&
+        quest->GetObjectives().front().Amount == 1, "The original second scrying objective is missing");
+    CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus (guid,quest,status,timer,account) "
+        "VALUES (360054,36005,%u,0,0),(360055,36005,%u,0,0)", uint32(QUEST_STATUS_COMPLETE), uint32(QUEST_STATUS_COMPLETE));
+    CharacterDatabase.DirectPExecute("INSERT INTO character_queststatus_objectives (guid,quest,objective,data,account) "
+        "VALUES (360055,36005,%d,1,0)", int32(quest->GetObjectives().front().StorageIndex));
+
+    LootPlayer stale(KeepSession(tower, "Saved second scrying without credit"), tower, 360054, TowerPoint);
+    LootPlayer earned(KeepSession(tower, "Saved second scrying with credit"), tower, 360055, TowerPoint);
+    for (auto* player : {&stale, &earned})
+    {
+        PrepareVisitor(*player, player == &stale ? RACE_HUMAN : RACE_ORC);
+        player->SetLevel(100);
+        player->SetRewardedQuest(Empire);
+        player->SetRewardedQuest(Legacy);
+        (player->*Access(LoadScryingStatusTag{}))(ReadSavedScrying(*player, CHAR_SEL_CHARACTER_QUESTSTATUS));
+        auto const slot = player->FindQuestSlot(SecondScryingQuest);
+        Require(slot < MAX_QUEST_LOG_SIZE && player->GetQuestSlotState(slot) & QUEST_STATE_COMPLETE,
+            "The saved complete log entry failed to load");
+        (player->*Access(LoadScryingObjectivesTag{}))(ReadSavedScrying(*player, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+        bool const hasCredit = player == &earned;
+        bool const complete = hasCredit || baseline;
+        Require(player->GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) == uint32(hasCredit) &&
+            player->GetQuestStatus(SecondScryingQuest) == (complete ? QUEST_STATUS_COMPLETE : QUEST_STATUS_INCOMPLETE) &&
+            bool(player->GetQuestSlotState(slot) & QUEST_STATE_COMPLETE) == complete,
+            "Second scrying reload did not preserve or recover the expected progress");
+        Open(*player, khadgar);
+        Require(bool(player->PlayerTalkClass->GetGossipMenu().GetItem(RitualOption)) == !complete,
+            "Khadgar's ritual choice did not match the saved progress");
+        Walk(*player, Courtyard);
+        sScriptMgr->OnUpdate(player, 250);
+        Require(bool(PersonalAftermath(*player, Cordana)) == hasCredit, "Cordana's presence did not match the saved credit");
+    }
+
+    Require(earned.CanRewardQuest(quest, false), "Reloading earned second scrying credit prevented the reward");
+    if (baseline)
+    {
+        std::cout << "EXPECTED COUNTERFACTUAL saved completion without credit hid both the ritual and Cordana\n";
+        return;
+    }
+
+    stale.CompleteQuest(SecondScryingQuest);
+    Require(!stale.CanRewardQuest(quest, 0, false) && stale.GetQuestStatus(SecondScryingQuest) == QUEST_STATUS_INCOMPLETE,
+        "Native reward validation did not reopen a false completion");
+    Walk(stale, TowerPoint);
+    uint32 const retry = Start(stale, khadgar, SecondScryingScene, RitualAura, RitualOption);
+    Finish(stale, retry, true);
+    Require(!stale.HasAura(RitualAura) && !stale.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit),
+        "Retrying a recovered quest did not preserve the scene and credit guards");
+    sScriptMgr->OnPlayerBeforeLogout(&earned);
+    std::cout << "PASS saved second scrying recovers the ritual and retains earned credit and Cordana\n";
+}
+
 void CheckSecondScrying()
 {
     auto const* update = std::getenv("LEGION_KHADGAR_TASK_UPDATE");
@@ -34,6 +105,15 @@ void CheckSecondScrying()
     tower.LoadGrid(TowerPoint.GetPositionX(), TowerPoint.GetPositionY());
     auto* khadgar = tower.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
     Require(khadgar, "The original Khadgar did not publish at Zangarra");
+
+    if (std::getenv("LEGION_SECOND_SCRYING_RECOVERY_BASELINE"))
+    {
+        CheckSavedSecondScrying(tower, *khadgar, true);
+        return;
+    }
+#ifndef KHADGAR_SECOND_SCRYING_BASELINE
+    CheckSavedSecondScrying(tower, *khadgar, false);
+#endif
 
     LootPlayer alliance(KeepSession(tower, "Alliance second scrying"), tower, 360051, TowerPoint);
     LootPlayer horde(KeepSession(tower, "Horde second scrying"), tower, 360052, TowerPoint);
@@ -94,6 +174,14 @@ void CheckSecondScrying()
     Finish(observer, instance);
     Require(!observer.HasAura(RitualAura) && !observer.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit),
         "Leaving the real second scrying area kept the attempt eligible");
+
+    uint32 const disconnected = Start(horde, *khadgar, SecondScryingScene, RitualAura, RitualOption);
+    sScriptMgr->OnPlayerBeforeLogout(&horde);
+    sScriptMgr->OnPlayerLogin(&horde);
+    Finish(horde, disconnected);
+    Require(!horde.HasAura(RitualAura) && !horde.GetQuestObjectiveData(SecondScryingQuest, SecondScryingCredit) &&
+        horde.GetQuestStatus(SecondScryingQuest) == QUEST_STATUS_INCOMPLETE,
+        "A disconnected second scrying attempt survived login");
 
     Group party;
     party.*Access(GroupGuidTag{}) = ObjectGuid::Create<HighGuid::Party>(36005, 0);

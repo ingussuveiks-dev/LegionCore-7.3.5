@@ -20880,6 +20880,14 @@ bool Player::CanRewardQuest(Quest const* quest, bool msg)
         return false;
     }
 
+    if (quest->GetQuestId() == KhadgarTask::SecondScryingQuest &&
+        GetQuestObjectiveData(KhadgarTask::SecondScryingQuest, KhadgarTask::SecondScryingCredit) < 1)
+    {
+        if (GetQuestStatus(KhadgarTask::SecondScryingQuest) == QUEST_STATUS_COMPLETE)
+            IncompleteQuest(KhadgarTask::SecondScryingQuest);
+        return false;
+    }
+
     if (quest->GetQuestId() == KairozdormuTrail::DragonsTale && !KairozdormuTrail::FoundKairozdormu(*this))
     {
         if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE)
@@ -28173,6 +28181,12 @@ void Player::_LoadQuestStatusObjectives(PreparedQueryResult result)
     if (GetQuestStatus(KhadgarTask::ScryingQuest) == QUEST_STATUS_COMPLETE &&
         GetQuestObjectiveData(KhadgarTask::ScryingQuest, KhadgarTask::ScryingCredit) < 1)
         IncompleteQuest(KhadgarTask::ScryingQuest);
+
+    // Both the ritual and Cordana's turn-in are unavailable on a stale
+    // completion with no playback credit. Restore the ritual on login.
+    if (GetQuestStatus(KhadgarTask::SecondScryingQuest) == QUEST_STATUS_COMPLETE &&
+        GetQuestObjectiveData(KhadgarTask::SecondScryingQuest, KhadgarTask::SecondScryingCredit) < 1)
+        IncompleteQuest(KhadgarTask::SecondScryingQuest);
 
     // Resume the trail at the first missing objective in older complete logs.
     if (GetQuestStatus(KairozdormuTrail::DragonsTale) == QUEST_STATUS_COMPLETE && !KairozdormuTrail::FoundKairozdormu(*this))
