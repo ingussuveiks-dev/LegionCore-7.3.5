@@ -13,6 +13,16 @@ struct InvasionScenesTag
 };
 template struct FixtureAccess<InvasionScenesTag, &Player::m_sceneInstanceID>;
 
+template <unsigned Index>
+struct InvasionQuestLoadTag
+{
+    using Type = void (Player::*)(PreparedQueryResult);
+    friend Type Access(InvasionQuestLoadTag<Index>);
+};
+template struct FixtureAccess<InvasionQuestLoadTag<0>, &Player::_LoadQuestStatus>;
+template struct FixtureAccess<InvasionQuestLoadTag<1>, &Player::_LoadQuestStatusObjectives>;
+template struct FixtureAccess<InvasionQuestLoadTag<2>, &Player::_LoadQuestStatusRewarded>;
+
 namespace
 {
 Position const LunarfallDeparture{2202.f, 420.f, 5.96687f};
@@ -140,6 +150,32 @@ void FinishWorldPort(LootPlayer& player)
     player.GetSession()->HandleWorldPortResponse(load);
 }
 
+PreparedQueryResult ReadInvasionQuestRows(Player const& player, CharacterDatabaseStatements id)
+{
+    auto* statement = CharacterDatabase.GetPreparedStatement(id);
+    statement->setUInt32(0, player.GetSession()->GetAccountId());
+    statement->setUInt64(1, player.GetGUIDLow());
+    PreparedQueryResult result;
+    auto query = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback(
+        [&](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!query.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out loading the isolated voyage quest rows");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return result;
+}
+
+void SaveInvasionQuestRows(Player& player)
+{
+    auto transaction = CharacterDatabase.BeginTransaction();
+    player.SaveGarrisonQuestProgress(transaction);
+    auto commit = CharacterDatabase.AsyncCommitTransaction(transaction);
+    Require(commit.m_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready && commit.m_future.get(),
+        "The isolated voyage quest rows could not be saved");
+}
+
 void CheckInvasion(TanaanInvasion::Route const& route, Shipyard const& shipyard, ShipwrightWorkshop const& workshop,
     Position const& approach, Position const& embarkation, bool horde, bool fixed)
 {
@@ -177,7 +213,9 @@ void CheckInvasion(TanaanInvasion::Route const& route, Shipyard const& shipyard,
     }
     Require(captain && shipwright->hasQuest(route.Quest) && !captain->hasQuest(route.Quest), "The correct native Invasion route did not load");
 
-    LootPlayer player(KeepSession(mainland, "Tanaan invasion scout"), mainland, 360581 + uint32(horde), TrailCamp);
+    uint32 const character = 360581 + uint32(horde);
+    auto current = std::make_unique<LootPlayer>(KeepSession(mainland, "Tanaan invasion scout"), mainland, character, TrailCamp);
+    LootPlayer& player = *current;
     PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
     player.SetLevel(100);
     player.GetAchievementMgr()->CheckAllAchievementCriteria(&player);
@@ -203,6 +241,15 @@ void CheckInvasion(TanaanInvasion::Route const& route, Shipyard const& shipyard,
     SelectDeparture(player, *captain);
     uint32 const canceled = ActiveDepartureScene(player, route);
     Require(canceled && !player.HasPendingTeleport(), "The selected departure did not publish its original scene without porting early");
+    SaveInvasionQuestRows(player);
+    auto requested = ReadInvasionQuestRows(player, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES);
+    Require(bool(requested), "The saved meeting objective is missing while departure is requested");
+    do
+    {
+        auto* row = requested->Fetch();
+        Require(row[0].GetUInt32() != route.Quest || row[1].GetInt8() != TanaanInvasion::SaveSlot || row[2].GetInt32() == 0,
+            "An unacknowledged departure was saved as an accepted voyage");
+    } while (requested->NextRow());
     WorldPackets::Scene::SceneTriggerEvent imitation{WorldPacket(CMSG_SCENE_TRIGGER_EVENT)};
     imitation.SceneInstanceID = canceled;
     imitation.Event = "complete";
@@ -239,18 +286,45 @@ void CheckInvasion(TanaanInvasion::Route const& route, Shipyard const& shipyard,
     player.GetSession()->HandleScenePlaybackComplete(complete);
     Require(player.HasPendingTeleport() && !player.GetQuestObjectiveData(route.Quest, TanaanInvasion::ArrivalCredit),
         "The selected native scene must request travel before the second objective");
+    SaveInvasionQuestRows(player);
     FinishWorldPort(player);
     Require(player.GetMap() == &jungle && player.GetAreaId() == TanaanInvasion::LandingArea, "The native far transfer did not arrive at the original landing");
-    for (uint32 elapsed = 0; elapsed < 3000 && player.GetQuestStatus(route.Quest) != QUEST_STATUS_COMPLETE; elapsed += 100)
-        player.Update(100);
-    Require(player.GetQuestObjectiveData(route.Quest, TanaanInvasion::ArrivalCredit) == 1 && player.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
+    Position const arrival = player.GetPosition();
+    player.GetSession()->SetPlayer(nullptr);
+    current.reset();
+
+    LootPlayer returned(KeepSession(jungle, "Returning Tanaan invasion scout"), jungle, character, arrival);
+    PrepareVisitor(returned, horde ? RACE_ORC : RACE_HUMAN);
+    returned.SetLevel(100);
+    returned.GetSession()->SetServerControlledPlayer();
+    returned.GetSession()->SetMap(&jungle);
+    GiveVerifiedShipyard(returned, shipyard);
+    returned.GetGarrison()->SetBuildingData(GarrisonConst::Globals::ShipyardBuildingType, BUILDING_DATA_FIRST_TRANSPORT, 1);
+    (returned.*Access(InvasionQuestLoadTag<0>{}))(ReadInvasionQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS));
+    (returned.*Access(InvasionQuestLoadTag<1>{}))(ReadInvasionQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUS_OBJECTIVES));
+    (returned.*Access(InvasionQuestLoadTag<2>{}))(ReadInvasionQuestRows(returned, CHAR_SEL_CHARACTER_QUESTSTATUSREW));
+    auto const* voyage = returned.getQuestStatus(route.Quest);
+    Require(voyage && voyage->Status == QUEST_STATUS_INCOMPLETE && voyage->SavedScriptData == TanaanInvasion::TransferAccepted &&
+        returned.GetQuestRewardStatus(workshop.Quest) && returned.GetQuestObjectiveData(route.Quest, TanaanInvasion::MeetCredit) == 1 &&
+        !returned.GetQuestObjectiveData(route.Quest, TanaanInvasion::ArrivalCredit),
+        "The fresh session did not restore the accepted voyage and its pending arrival objective");
+    returned.GetZoneAndAreaId(returned.m_zoneId, returned.m_areaId);
+    returned.GetPhaseMgr().Recalculate();
+    returned.GetPhaseMgr().Update();
+    returned.GetAchievementMgr()->CheckAllAchievementCriteria(&returned);
+    sScriptMgr->OnPlayerLogin(&returned);
+    Require(!returned.HasPendingTeleport() && !ActiveDepartureScene(returned, route), "The restored voyage replayed its departure");
+
+    for (uint32 elapsed = 0; elapsed < 3000 && returned.GetQuestStatus(route.Quest) != QUEST_STATUS_COMPLETE; elapsed += 100)
+        returned.Update(100);
+    Require(returned.GetQuestObjectiveData(route.Quest, TanaanInvasion::ArrivalCredit) == 1 && returned.GetQuestStatus(route.Quest) == QUEST_STATUS_COMPLETE,
         "The physical landing and actual faction captain did not credit the second objective");
-    MoveVisitor(jungle, player, LandingCaptain);
-    TurnInCouncil(player, *receiver, route.Quest);
-    TurnInCouncil(player, *receiver, route.Quest);
-    Require(player.GetQuestRewardStatus(route.Quest) && !player.IsActiveQuest(route.Quest) && receiver->hasQuest(horde ? 37890 : 38436),
+    MoveVisitor(jungle, returned, LandingCaptain);
+    TurnInCouncil(returned, *receiver, route.Quest);
+    TurnInCouncil(returned, *receiver, route.Quest);
+    Require(returned.GetQuestRewardStatus(route.Quest) && !returned.IsActiveQuest(route.Quest) && receiver->hasQuest(horde ? 37890 : 38436),
         "The real landing receiver did not pay the quest and retain the original Obstacle Course offer");
-    std::cout << "PASS Native invasion departure gossip, cancellation/abandonment/retry, exact scene instance, WorldPort, arrival and reward " << route.Quest << std::endl;
+    std::cout << "PASS Native invasion gossip, cancel/abandon/retry, WorldPort, voyage reload, arrival and reward " << route.Quest << std::endl;
 }
 
 void RunInvasion()
