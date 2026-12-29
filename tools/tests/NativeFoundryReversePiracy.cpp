@@ -125,6 +125,30 @@ void DefeatMaiden(LootPlayer& player, InstanceMap& raid, uint32 entry, uint32 sp
     Require(!maiden->IsAlive(), "The real Iron Maiden did not die");
 }
 
+std::pair<uint32, std::string> ReadVaultLockout(Player const& holder, InstanceSave const& save)
+{
+    auto schema = CharacterDatabase.Query("SELECT DATABASE(),@@port");
+    Require(schema && schema->Fetch()[0].GetString() == "fixture_char" && schema->Fetch()[1].GetUInt32() != 3306,
+        "Vault raid save verification requires the isolated character database");
+
+    auto* statement = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_INSTANCE);
+    statement->setUInt64(0, holder.GetGUIDLow());
+    PreparedQueryResult result;
+    auto callback = CharacterDatabase.AsyncQuery(statement).WithPreparedCallback([&result](PreparedQueryResult rows) { result = std::move(rows); });
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!callback.InvokeIfReady())
+    {
+        Require(std::chrono::steady_clock::now() < deadline, "Timed out reading the real Iron Maidens raid binding");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    Require(result && result->GetRowCount() == 1, "The native login query did not find the original Vault raid save");
+    auto const* fields = result->Fetch();
+    Require(fields[0].GetUInt32() == save.GetInstanceId() && fields[1].GetUInt16() == FoundryMap &&
+        fields[2].GetUInt8() == save.GetDifficultyID() && fields[3].GetBool(), "The restored Vault raid binding did not match the raid");
+    return {fields[4].GetUInt32(), fields[5].GetString()};
+}
+
 void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
 {
     Difficulty const mode = Difficulties[index];
@@ -142,22 +166,28 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         if (fixed)
         {
             player->SetRewardedQuest(KirinTor);
-            Accept(*player, khadgar, OrbQuest);
-            Require(player->IsActiveQuest(OrbQuest), "Khadgar did not offer Reverse Piracy after the Kirin Tor reward");
+            if (player == &traveler)
+            {
+                Accept(*player, khadgar, OrbQuest);
+                Require(player->IsActiveQuest(OrbQuest), "Khadgar did not offer Reverse Piracy after the Kirin Tor reward");
+            }
         }
     }
 
     FoundryParty party(players);
+    MapInstanced host(FoundryMap, 325);
+    uint32 const instanceId = playerId * 100 + mode;
+    time_t const reset = GameTime::GetGameTime() + 7 * DAY;
+    auto const* data = sObjectMgr->GetGOData(VaultSpawn);
+    Require(data, "Missing original Stolen Sha'tari Vault placement");
+    Position const position(data->posX, data->posY, data->posZ, data->orientation);
+    std::pair<uint32, std::string> saved;
     {
-        MapInstanced host(FoundryMap, 325);
-        InstanceMap raid(FoundryMap, 325, playerId * 100 + mode, mode, &host);
-        auto* save = sInstanceSaveMgr->AddInstanceSave(FoundryMap, raid.GetInstanceId(), mode, 0, {}, 0, true, true);
+        InstanceMap raid(FoundryMap, 325, instanceId, mode, &host);
+        auto* save = sInstanceSaveMgr->AddInstanceSave(FoundryMap, instanceId, mode, 0, {}, reset, true, true);
         Require(save, "Missing private Vault raid save");
         raid.CreateInstanceData(save);
         FoundryVisit visit{raid, tower, khadgar.GetPosition(), players};
-        auto const* data = sObjectMgr->GetGOData(VaultSpawn);
-        Require(data, "Missing original Stolen Sha'tari Vault placement");
-        Position const position(data->posX, data->posY, data->posZ, data->orientation);
         Visit(traveler, raid, position);
         Visit(unquested, raid, position);
         if (!fixed)
@@ -191,6 +221,8 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
             return;
         }
 
+        if (save->CanBeSave())
+            Require(traveler.BindToInstance(save, true), "The Vault raid holder did not bind through the native instance path");
         Require(vault->IsNeverVisible(&traveler) && !OpenVault(traveler, *vault), "The Vault opened before the Iron Maidens were defeated");
         std::array<std::pair<uint32, uint32>, 3> maidens{{{77231, 502372}, {77477, 502370}, {77557, 502369}}};
         if (index % 2)
@@ -206,6 +238,10 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         Require(FoundryQuestVault::HasVictory(*raid.GetInstanceScript()) &&
             save->GetCompletedEncounterMask() == raid.GetInstanceScript()->GetCompletedEncounterMask(),
             "The original Iron Maidens encounter did not persist its completion");
+        saved = save->CanBeSave() ? ReadVaultLockout(traveler, *save) :
+            std::pair{save->GetCompletedEncounterMask(), save->GetData()};
+        Require(saved.first == save->GetCompletedEncounterMask() && saved.second == save->GetData(),
+            "The saved raid lost its real encounter state");
         traveler.UpdatePosition(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation());
         Require(vault->IsNeverVisible(&unquested) && !OpenVault(unquested, *vault) && !unquested.HasItemCount(Orb),
             "The Vault opened for a visitor without the quest");
@@ -216,8 +252,58 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
             traveler.GetSession()->DoLootRelease(vault->GetGUID());
         vault->Update(6000);
         Require(!OpenVault(traveler, *vault), "The completed objective reopened the Vault");
-        Visit(member, raid, position);
-        Require(!vault->IsNeverVisible(&member), "A new visitor to the completed instance could not see the Vault");
+    }
+
+    // A previous boss kill receipt belongs to the player. The cleared
+    // encounter state belongs to the particular raid that holds the chest.
+    auto const alternate = Difficulties[(index + 1) % Difficulties.size()];
+    sWorld->*Access(HighmaulWeeklyResetTag{}) = reset;
+    for (auto difficulty : {mode, alternate})
+        member.AddPlayerLootCooldown(FoundryQuestVault::AdmiralGaran, 0, TYPE_CREATURE, true, difficulty);
+    ReloadSavedRaidLockouts(member);
+    for (auto difficulty : {mode, alternate})
+        Require(member.IsPlayerLootCooldown(FoundryQuestVault::AdmiralGaran, TYPE_CREATURE, difficulty),
+            "The original personal Iron Maidens receipt did not reload");
+    Accept(member, khadgar, OrbQuest);
+    Require(member.IsActiveQuest(OrbQuest), "A visitor with an older boss receipt could not take Reverse Piracy");
+    {
+        InstanceSave freshSave(FoundryMap, instanceId + 50, mode, 0, {}, reset, true);
+        InstanceMap fresh(FoundryMap, 325, instanceId + 50, mode, &host);
+        fresh.CreateInstanceData(&freshSave);
+        FoundryVisit visit{fresh, tower, khadgar.GetPosition(), players};
+        Visit(member, fresh, position);
+        auto* vault = member.FindNearestGameObject(VaultEntry, 10.0f);
+        Require(vault, "The fresh raid did not publish the original Vault");
+        vault->Update(6000);
+        Require(vault->IsNeverVisible(&member) && !OpenVault(member, *vault), "A player receipt unlocked the Vault in an undefeated raid");
+    }
+    {
+        InstanceSave restoredSave(FoundryMap, instanceId, mode, saved.first, saved.second, reset, true);
+        InstanceMap restored(FoundryMap, 325, instanceId, mode, &host);
+        restored.CreateInstanceData(&restoredSave);
+        FoundryVisit visit{restored, tower, khadgar.GetPosition(), players};
+        Require(FoundryQuestVault::HasVictory(*restored.GetInstanceScript()), "Loading the saved raid lost the Maidens victory");
+        Visit(member, restored, position);
+        Visit(traveler, restored, position);
+        auto* vault = member.FindNearestGameObject(VaultEntry, 10.0f);
+        Require(vault, "The restored raid did not publish the original Vault");
+        vault->Update(6000);
+        Require(!vault->IsNeverVisible(&member), "A visitor with a weekly boss receipt could not see the restored Vault");
+        {
+            struct RestoreClock
+            {
+                time_t Original = GameTime::GameTime;
+                ~RestoreClock() { GameTime::GameTime = Original; }
+            } restoreClock;
+            GameTime::GameTime = reset - 1;
+            Require(member.IsPlayerLootCooldown(FoundryQuestVault::AdmiralGaran, TYPE_CREATURE, mode) &&
+                FoundryQuestVault::CanSee(*vault, member), "The Vault was lost before the boss receipt expired");
+            GameTime::GameTime = reset;
+            Require(!member.IsPlayerLootCooldown(FoundryQuestVault::AdmiralGaran, TYPE_CREATURE, mode) &&
+                FoundryQuestVault::CanSee(*vault, member), "Expiring the personal receipt changed a restored raid's Vault admission");
+        }
+        Require(vault->IsNeverVisible(&traveler) && !OpenVault(traveler, *vault) && traveler.GetItemCount(Orb) == 1,
+            "Restoring the raid reopened the completed Orb objective");
         FillCoinBags(member);
         Require(OpenVault(member, *vault) && TakeOrb(member, *vault) && !member.HasItemCount(Orb),
             "The second raider lost their quest loot or a full backpack accepted it");
@@ -225,6 +311,7 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         member.DestroyItemCount(25, member.GetItemCount(25), true);
         Require(OpenVault(member, *vault) && TakeOrb(member, *vault) && member.GetItemCount(Orb) == 1,
             "The native Vault did not reopen after freeing a backpack slot");
+        Require(!member.IsPlayerLootCooldown(VaultEntry, TYPE_GO, mode), "The quest-only Vault created a separate weekly chest receipt");
         if (member.GetLootGUID() == vault->GetGUID())
             member.GetSession()->DoLootRelease(vault->GetGUID());
     }
@@ -236,8 +323,10 @@ void CheckVaultMode(Map& tower, Creature& khadgar, size_t index, bool fixed)
         reward.QuestID = OrbQuest;
         player->GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player->GetQuestRewardStatus(OrbQuest) && !player->GetItemCount(Orb), "Khadgar did not consume the actual Orb on turn-in");
+        Accept(*player, khadgar, OrbQuest);
+        Require(!player->IsActiveQuest(OrbQuest), "The original Orb quest could be accepted after the reward");
     }
-    std::cout << "PASS repaired Reverse Piracy mode " << unsigned(mode) << '\n';
+    std::cout << "PASS Reverse Piracy restored raid, weekly boss receipts and Orb turn-in, mode " << unsigned(mode) << '\n';
 }
 
 void CheckReversePiracy()
