@@ -1,6 +1,7 @@
 #define main RetainedKhadgarTaskMain
 #include "NativeKhadgarTask.cpp"
 #undef main
+#include "BladefuryInfiltration.h"
 
 namespace BladefuryInfiltration
 {
@@ -16,6 +17,15 @@ constexpr uint32 Scout = 90233, ScoutSpawn = 25394103;
 Position const TowerPoint{3168.f, 754.f, 81.32f};
 Position const CampApproach{4162.f, 1814.f, 121.90f};
 
+void ArriveAtScout(Map& map, LootPlayer& player)
+{
+    map.PlayerRelocation(&player, CampApproach.GetPositionX(), CampApproach.GetPositionY(), CampApproach.GetPositionZ(), CampApproach.GetOrientation());
+    uint32 zone, area;
+    player.GetZoneAndAreaId(zone, area);
+    // The cover spell checks the server's cached area, which a raw relocation does not refresh.
+    player.UpdateZone(zone, area);
+}
+
 void LoadBladefury(char const* update, char const* infiltration = nullptr, char const* recruitment = nullptr, bool loadRecruitment = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
@@ -30,6 +40,8 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr, char 
         auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
         Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The Bladefury test requires isolated spawn data");
     }
+    WorldDatabase.DirectExecute("ALTER TABLE creature ADD PRIMARY KEY (guid)");
+    WorldDatabase.DirectExecute("ALTER TABLE creature_queststarter ADD PRIMARY KEY (id, quest)");
     ApplyMigration(update);
     if (infiltration)
     {
@@ -46,6 +58,9 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr, char 
             auto temporary = WorldDatabase.PQuery("SHOW CREATE TABLE %s", table);
             Require(temporary && temporary->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "Infiltration requires isolated temporary tables");
         }
+        WorldDatabase.DirectExecute("ALTER TABLE gameobject ADD PRIMARY KEY (guid)");
+        WorldDatabase.DirectExecute("ALTER TABLE spell_script_names ADD UNIQUE KEY (spell_id, ScriptName)");
+        WorldDatabase.DirectExecute("ALTER TABLE spell_target_position ADD PRIMARY KEY (id)");
         ApplyMigration(infiltration);
     }
     if (loadRecruitment)
@@ -131,7 +146,19 @@ void LoadBladefury(char const* update, char const* infiltration = nullptr, char 
 void CheckBladefury()
 {
     auto const* update = std::getenv("LEGION_BLADEFURY_SCOUT_UPDATE");
-    LoadBladefury(update);
+    auto const* infiltration = std::getenv("LEGION_BLADEFURY_INFILTRATION_UPDATE");
+    LoadBladefury(update, infiltration);
+    auto const* travel = sQuestDataStore->GetQuestTemplate(ToGuldan);
+    auto const* nextQuest = sQuestDataStore->GetQuestTemplate(InsideJob);
+    Require(travel && nextQuest, "The original travel and infiltration quests must be loaded");
+    if (infiltration)
+    {
+        sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(ScoutSpawn + 64);
+        ObjectAccessor::SetGuidSize(HighGuid::Creature, ScoutSpawn + 512);
+    }
+    constexpr auto offer = QuestGiverStatus::Quest | QuestGiverStatus::LegendaryQuest;
+    constexpr auto turnIn = QuestGiverStatus::RewardCompleteNoPOI | QuestGiverStatus::RewardCompletePOI |
+        QuestGiverStatus::LegendaryRewardCompleteNoPOI | QuestGiverStatus::LegendaryRewardCompletePOI;
     Map talador(MapId, 336, 0, DIFFICULTY_NONE);
     talador.LoadGrid(TowerPoint.GetPositionX(), TowerPoint.GetPositionY());
     auto* towerKhadgar = talador.GetCreature(ObjectGuid::Create<HighGuid::Creature>(MapId, Khadgar, KhadgarSpawn));
@@ -145,12 +172,16 @@ void CheckBladefury()
         PrepareVisitor(*player, player == &horde ? RACE_ORC : RACE_HUMAN);
         player->SetLevel(100);
         player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_NO_XP_GAIN);
+        Require((player->GetQuestDialogStatus(towerKhadgar) & offer) == QuestGiverStatus::None,
+            "The tower advertised a travel quest before Breaking Badness was rewarded");
         Accept(*player, *towerKhadgar, ToGuldan);
         Require(!player->IsActiveQuest(ToGuldan), "The tower offered To Gul'dan before actual Breaking Badness reward");
     }
     for (auto* player : {&alliance, &horde})
     {
         player->SetRewardedQuest(BreakingBadness);
+        Require((player->GetQuestDialogStatus(towerKhadgar) & offer) != QuestGiverStatus::None,
+            "The tower had no travel quest offer after Breaking Badness was rewarded");
         Accept(*player, *towerKhadgar, ToGuldan);
         Require(player->IsActiveQuest(ToGuldan), "The original tower travel offer did not open after Breaking Badness");
     }
@@ -168,26 +199,49 @@ void CheckBladefury()
     Require(scout && scout->GetEntry() == Scout && scout->hasInvolvedQuest(ToGuldan) && scout->hasQuest(InsideJob) && scout->GetAreaId() == 7391,
         "The original Khadgar actor was not restored outside the compound");
     Require(!alliance.GetNPCIfCanInteractWith(scout->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER), "The northern receiver was reachable from the tower");
-    MoveVisitor(talador, visitor, CampApproach);
+    ArriveAtScout(talador, visitor);
     Accept(visitor, *scout, InsideJob);
-    Require(!visitor.IsActiveQuest(InsideJob), "A visitor skipped To Gul'dan by starting the infiltration directly");
+    Require(!visitor.IsActiveQuest(InsideJob) && !BladefuryInfiltration::FindGuide(visitor),
+        "A visitor skipped To Gul'dan by starting the infiltration directly");
     for (auto* player : {&alliance, &horde})
     {
-        MoveVisitor(talador, *player, CampApproach);
-        Require(player->GetNPCIfCanInteractWith(scout->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == scout,
-            "The northern Khadgar actor was not reachable from the grounded approach");
-        Accept(*player, *scout, InsideJob);
-        Require(!player->IsActiveQuest(InsideJob), "The infiltration opened before turning in To Gul'dan");
         WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
-        reward.QuestGiverGUID = scout->GetGUID();
         reward.QuestID = ToGuldan;
+        reward.QuestGiverGUID = towerKhadgar->GetGUID();
+        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        reward.QuestGiverGUID = scout->GetGUID();
+        player->GetSession()->HandleQuestGiverChooseReward(reward);
+        Require(!player->GetQuestRewardStatus(ToGuldan), "The tower or the remote northern Khadgar accepted the travel turn-in");
+
+        ArriveAtScout(talador, *player);
+        Require(player->GetCurrentAreaID() == scout->GetAreaId() &&
+            player->GetNPCIfCanInteractWith(scout->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER) == scout,
+            "The northern Khadgar actor was not reachable from the grounded approach");
+        Require((player->GetQuestDialogStatus(scout) & turnIn) != QuestGiverStatus::None &&
+            (player->GetQuestDialogStatus(scout) & offer) == QuestGiverStatus::None,
+            "The northern Khadgar must show the travel turn-in before the infiltration offer");
+        Accept(*player, *scout, InsideJob);
+        Require(!player->IsActiveQuest(InsideJob) && !BladefuryInfiltration::FindGuide(*player), "The infiltration opened before turning in To Gul'dan");
         player->GetSession()->HandleQuestGiverChooseReward(reward);
         Require(player->GetQuestRewardStatus(ToGuldan), "The real northern Khadgar did not accept the travel quest");
+        Require(player->GetNextQuest(scout->GetGUID(), travel) == nextQuest && (player->GetQuestDialogStatus(scout) & offer) != QuestGiverStatus::None,
+            "The actual travel reward did not make An Inside Job the Khadgar follow-up");
         Accept(*player, *scout, InsideJob);
-        Require(player->IsActiveQuest(InsideJob) && !player->GetQuestObjectiveData(InsideJob, 90234),
+        Require(player->IsActiveQuest(InsideJob) && !player->GetQuestObjectiveData(InsideJob, BladefuryInfiltration::Infiltrated),
             "The northern receiver did not open the ordinary infiltration with its original uncompleted objective");
     }
-    std::cout << "PASS To Gul'dan real northern Khadgar turn-in and An Inside Job offer for both factions\n";
+    if (infiltration)
+    {
+        auto* allianceGuide = BladefuryInfiltration::FindGuide(alliance);
+        auto* hordeGuide = BladefuryInfiltration::FindGuide(horde);
+        Require(allianceGuide && hordeGuide && allianceGuide != hordeGuide &&
+            alliance.HasAura(BladefuryInfiltration::Cover) && horde.HasAura(BladefuryInfiltration::Cover) &&
+            !BladefuryInfiltration::FindGuide(visitor) && !visitor.HasAura(BladefuryInfiltration::Cover),
+            "An Inside Job did not open with a separate native Garona and cover for each eligible player");
+        sScriptMgr->OnPlayerBeforeLogout(&alliance);
+        sScriptMgr->OnPlayerBeforeLogout(&horde);
+    }
+    std::cout << "PASS To Gul'dan tower offer, northern Khadgar turn-in and An Inside Job handoff for both factions\n";
 }
 }
 
