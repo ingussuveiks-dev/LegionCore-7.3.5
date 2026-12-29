@@ -87,7 +87,7 @@ void LoadCannon(char const* update)
     sAchievementMgr->LoadAchievementCriteriaData();
     sAchievementMgr->LoadRewards();
     sAchievementMgr->LoadCompletedAchievements();
-    ObjectAccessor::SetGuidSize(HighGuid::Player, 360599);
+    ObjectAccessor::SetGuidSize(HighGuid::Player, 360600);
     ObjectAccessor::SetGuidSize(HighGuid::Creature, 11317800);
     ObjectAccessor::SetGuidSize(HighGuid::GameObject, 25150800);
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(11317800);
@@ -155,18 +155,24 @@ void TraceCannon(CannonRoute const& route, bool horde, bool baseline)
     for (auto const& position : {route.Previous.ScoutPosition, CannonPosition, PilePosition, route.ReceiverPosition})
         jungle.LoadGrid(position.GetPositionX(), position.GetPositionY());
     uint32 const scoutEntry = route.Previous.Scout, quest = route.Previous.FollowUp;
+    uint32 const assaultBase = horde ? 37935 : 38445;
     auto* giver = jungle.GetCreature(ObjectGuid::Create<HighGuid::Creature>(JungleMap, scoutEntry, route.Previous.ScoutSpawn));
     auto* receiver = jungle.GetCreature(ObjectGuid::Create<HighGuid::Creature>(JungleMap, scoutEntry, route.ReceiverSpawn));
     auto* pile = jungle.GetGameObject(ObjectGuid::Create<HighGuid::GameObject>(JungleMap, AmmunitionPile, PileSpawn));
-    Require(giver && receiver && pile && giver->hasQuest(quest) && receiver->hasInvolvedQuest(quest), "The original scouts and ammunition pile must be present");
+    auto const* questTemplate = sQuestDataStore->GetQuestTemplate(quest);
+    auto const* nextQuest = sQuestDataStore->GetQuestTemplate(assaultBase);
+    Require(giver && receiver && pile && questTemplate && nextQuest && giver->hasQuest(quest) && receiver->hasInvolvedQuest(quest),
+        "The original scouts and ammunition pile must be present");
 
     auto prepare = [&](LootPlayer& player)
     {
         PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
         player.SetLevel(100);
         player.GetSession()->SetServerControlledPlayer();
-        player.SetRewardedQuest(route.Previous.Quest);
         PortToDock(player, jungle, route.Previous.ScoutPosition);
+        player.Update(100);
+        Require(!player.CanTakeQuest(questTemplate, false), "The cannon quest opened before the Obstacle Course reward");
+        player.SetRewardedQuest(route.Previous.Quest);
         player.Update(100);
     };
     LootPlayer runner(KeepSession(mainland, "Tanaan cannon scout"), mainland, 360596 + uint32(horde), TrailCamp);
@@ -211,9 +217,9 @@ void TraceCannon(CannonRoute const& route, bool horde, bool baseline)
 
     std::unique_ptr<LootPlayer> companion;
     std::unique_ptr<TestParty> party;
-    if (!baseline && horde)
+    if (!baseline)
     {
-        companion = std::make_unique<LootPlayer>(KeepSession(mainland, "Tanaan cannon companion"), mainland, 360598, TrailCamp);
+        companion = std::make_unique<LootPlayer>(KeepSession(mainland, "Tanaan cannon companion"), mainland, horde ? 360598 : 360599, TrailCamp);
         prepare(*companion);
         accept(*companion);
         Creature* personalCannon = FindNativeCannon(*companion);
@@ -248,14 +254,7 @@ void TraceCannon(CannonRoute const& route, bool horde, bool baseline)
         Require(runner.GetQuestObjectiveData(quest, Reached) == 1 && !runner.GetQuestObjectiveData(quest, Destroyed),
             "The actual owner must reach the native cannon without destroying it automatically");
     MoveVisitor(jungle, runner, PilePosition);
-    if (baseline || horde)
-        UseDocument(runner, *pile);
-    else
-    {
-        WorldPackets::GameObject::GameObjReportUse report{WorldPacket(CMSG_GAME_OBJ_REPORT_USE)};
-        report.Guid = pile->GetGUID();
-        runner.GetSession()->HandleGameobjectReportUse(report);
-    }
+    UseDocument(runner, *pile, !baseline && !horde);
     if (!baseline)
         UseDocument(runner, *pile);
     for (uint32 i = 0; i < 10; ++i)
@@ -290,15 +289,21 @@ void TraceCannon(CannonRoute const& route, bool horde, bool baseline)
     for (uint32 i = 0; i < 62; ++i)
         cannon->AI()->UpdateAI(100);
     Require(cannon->IsDespawn(), "The original cannon presentation must clean up its owned actor");
-    MoveVisitor(jungle, runner, route.ReceiverPosition);
-    TickScout(runner, *receiver);
-    std::cout << "POINT " << quest << " final scout " << runner.GetQuestObjectiveData(quest, scoutEntry)
-        << " visible " << runner.canSeeOrDetect(receiver) << std::endl;
-    Require(runner.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && runner.GetQuestObjectiveData(quest, scoutEntry) == 1,
-        "The actual phased scout must recognize the completed cannon sequence");
-    TurnInCouncil(runner, *receiver, quest);
-    Require(runner.GetQuestRewardStatus(quest), "The original late scout must accept the completed cannon quest");
-    std::cout << "PASS Native Tanaan cannon approach, ammunition, scout meeting and reward " << quest << std::endl;
+    Require(!companion->GetQuestObjectiveData(quest, scoutEntry), "The shared blast gave the second player an unrelated scout meeting");
+    for (auto* player : {&runner, companion.get()})
+    {
+        MoveVisitor(jungle, *player, route.ReceiverPosition);
+        // The shared original scout has a 20-second SmartAI repeat interval.
+        for (uint32 scans = 0; scans < 22 && player->GetQuestStatus(quest) != QUEST_STATUS_COMPLETE; ++scans)
+            TickScout(*player, *receiver);
+        Require(player->GetQuestStatus(quest) == QUEST_STATUS_COMPLETE && player->GetQuestObjectiveData(quest, scoutEntry) == 1,
+            "The actual phased scout must recognize each player's completed cannon sequence");
+        Require(!player->CanTakeQuest(nextQuest, false), "The Assault Base opened before the cannon quest turn-in");
+        TurnInCouncil(*player, *receiver, quest);
+        Require(player->GetQuestRewardStatus(quest) && receiver->hasQuest(assaultBase) && player->CanTakeQuest(nextQuest, false),
+            "The original late scout did not reward the cannon quest and open The Assault Base");
+    }
+    std::cout << "PASS Tanaan cannon group destruction, personal approach recovery, both scout rewards and Assault Base offer " << quest << std::endl;
 }
 
 void CheckCannons()
