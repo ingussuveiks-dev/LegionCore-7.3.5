@@ -1535,6 +1535,79 @@ class Audit:
                 "item": provided_item, "spells": [tame, tamer_aura, follow_aura, gossip_aura],
                 "script": script, "linked_handlers": handlers}
 
+    def cooking_the_books_credit(self, quest):
+        if quest != 39003:
+            return {}
+        triggers = (10126, 10193)
+        trigger_script = "at_talador_cooking_the_books"
+        cordana_script = "npc_talador_cordana_library"
+        tome_script = "npc_talador_library_tome"
+        felblind_script = "spell_talador_cordana_felblind"
+        if (any(trigger not in self.area_triggers or
+                not any(row["ScriptName"] == trigger_script for row in self.area_scripts.get(trigger, ()))
+                for trigger in triggers) or
+                self.creatures.get(94054, {}).get("ScriptName") != cordana_script or
+                self.creatures.get(94156, {}).get("ScriptName") != tome_script or
+                not any(row["ScriptName"] == felblind_script for row in self.spell_scripts.get(186481, ())) or
+                [186481, 90, 1, 0, 0, 0, 94054, 0, 22, 7] not in self.effects.get(186481, ())):
+            return {}
+
+        trigger = "?OnTrigger@at_talador_cooking_the_books@"
+        gossip = "?OnGossipSelect@npc_talador_cordana_library@"
+        delivery = "?SetGUID@npc_talador_library_cordana@"
+        felblind = "?SelectOwner@spell_talador_cordana_felblind@"
+        credit = "?EffectKillCreditPersonal@Spell@@"
+        guard = "?CanReceiveConfrontation@CookingTheBooks@@"
+        talador = ("zone_talador.obj", "scripts:zone_talador.obj")
+        if not self.e.linked_object_symbols((
+                (trigger, talador), (gossip, talador), (delivery, talador), (felblind, talador),
+                (credit, ("SpellEffects.obj", "game:SpellEffects.obj")),
+                (guard, ("Player.obj", "game:Player.obj")))):
+            return {}
+        return {
+            (278780, 94052, 1): {"area_triggers": triggers, "script": trigger_script,
+                                 "linked_handlers": [trigger]},
+            (278781, 94053, 1): {"actor": 94054, "summoned_by": triggers[1], "script": cordana_script,
+                                 "linked_handlers": [trigger, gossip, delivery]},
+            (278782, 94054, 1): {"actor": 94054, "tome": 94156, "spell": 186481,
+                                 "scripts": [cordana_script, tome_script, felblind_script],
+                                 "linked_handlers": [felblind, credit, guard]},
+        }
+
+    def mo_better_shredder_credit(self, quest):
+        if quest != 27622:
+            return {}
+        wreck, spell = 46100, 85897
+        wreck_script = "npc_mo_better_shredder"
+        signal_script = "spell_mo_better_shredder_signal"
+        if (self.creatures.get(wreck, {}).get("ScriptName") != wreck_script or
+                not any(integers(row, "spell_id", "cast_flags", "user_type") == [spell, 1, 0]
+                        for row in self.spell_click.get(wreck, ())) or
+                not any(row["ScriptName"] == signal_script for row in self.spell_scripts.get(spell, ()))):
+            return {}
+
+        signal_effects = self.effects.get(spell, ())
+        if ([spell, 28, 0, 0, 0, 0, 46112, 61, 49, 0] not in signal_effects or
+                [spell, 134, 1, 0, 0, 0, 46108, 0, 1, 0] not in signal_effects or
+                not any(integers(row, "ElseGroup", "ConditionTypeOrReference", "ConditionTarget", "ConditionValue1",
+                                 "ConditionValue2", "ConditionValue3", "NegativeCondition") == [0, 9, 0, quest, 0, 0, 0]
+                        for row in self.conditions.get((18, wreck, spell, 0), ())) or
+                not {46112, 45189, 46098}.issubset(self.creatures)):
+            return {}
+        spawns = sorted(number(row, "guid") for row in self.spawns["npc"].get(wreck, ())
+                        if integers(row, "map", "zoneId") == [0, 4922] and number(row, "spawnMask"))
+        handlers = ("?CompleteSignal@spell_mo_better_shredder_signal@", "?Begin@npc_mo_better_shredder@",
+                    "?UpdateAI@npc_mo_better_shredder@")
+        if not spawns or not self.e.linked_object_symbols(tuple(
+                (handler, ("mo_better_shredder.obj", "scripts:mo_better_shredder.obj")) for handler in handlers)):
+            return {}
+        return {
+            (264806, 46108, 1): {"wreck": wreck, "placements": spawns, "spell": spell, "salvage_expert": 46112,
+                                 "scripts": [wreck_script, signal_script], "linked_handlers": handlers[:2]},
+            (264807, 46109, 1): {"wreck": wreck, "placements": spawns, "attackers": [45189, 46098],
+                                 "scripts": [wreck_script, signal_script], "linked_handlers": handlers},
+        }
+
     def outland_transform_credit(self, quest, objective, credit, amount, provided_item):
         if (quest, objective, credit, amount, provided_item) == (10190, 261207, 19595, 10, 28369):
             zone, giver, giver_spawn, original, spell = 3523, 19578, 23686, 18879, 34219
@@ -2039,6 +2112,7 @@ class Audit:
                 items.append((drop, "extra_drop", number(row, f"ItemDropQuantity{slot}")))
         objectives = []
         slots = Counter()
+        scripted_credit = self.cooking_the_books_credit(quest) or self.mo_better_shredder_credit(quest)
         for objective in self.objectives.get(quest, []):
             oid, kind, entry, amount, storage, opt_flags = integers(
                 objective, "ID", "Type", "ObjectID", "Amount", "StorageIndex", "Flags")
@@ -2067,7 +2141,9 @@ class Audit:
                 linked_credit = None
                 linked_spell_credit = None
                 if kind == 0:
-                    linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
+                    linked_credit = scripted_credit.get((oid, entry, amount))
+                    if linked_credit is None:
+                        linked_credit = self.lost_isles_script_credit(quest, oid, entry, amount, number(row, "StartItem"))
                     if linked_credit is None:
                         linked_credit = self.durotar_second_sight_credit(quest, oid, entry, amount)
                     if linked_credit is None:
