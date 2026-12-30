@@ -24,7 +24,7 @@ void CheckReplacement(bool horde, bool fixed, bool exerciseLoss = false)
         ~Detach() { Maps.at(DraenorMap) = Maps.at(Dock) = nullptr; }
     } detach{maps, site.DockMap};
 
-    uint32 const character = exerciseLoss ? 360714 : 360710 + uint32(horde);
+    uint32 const character = (exerciseLoss ? 360714 : 360710) + uint32(horde);
     LootPlayer player(KeepSession(mainland, "Replacement destroyer owner"), mainland, character, TrailCamp);
     PrepareVisitor(player, horde ? RACE_ORC : RACE_HUMAN);
     player.SetLevel(100);
@@ -53,9 +53,18 @@ void CheckReplacement(bool horde, bool fixed, bool exerciseLoss = false)
     Require(foreman && shipwright && table, "Missing original foreman, workshop or fleet table");
     PortToDock(player, dock, foremanPosition);
     player.Update(100);
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu must wait for the first destroyer reward");
     Accept(player, *foreman, tutorial.Quest);
     Require(!player.IsActiveQuest(tutorial.Quest), "The first destroyer battle must be rewarded before the replacement is offered");
     player.SetRewardedQuest(first.Quest);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(foreman->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest) &&
+            !player.PlayerTalkClass->GetQuestMenu().HasItem(horde ? AllianceReplacementDestroyer.Quest : HordeReplacementDestroyer.Quest),
+            "The foreman menu must offer only the matching replacement quest after the first destroyer reward");
+    }
     Accept(player, *foreman, tutorial.Quest);
     if (!fixed)
     {
@@ -208,9 +217,13 @@ void CheckReplacement(bool horde, bool fixed, bool exerciseLoss = false)
     for (uint32 i = 0; i < 15; ++i)
         player.Update(100);
     Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE && player.GetCurrency(1101) == oil &&
-        garrison.GetFollower(replacementId), "A fresh quest attempt must recover both real receipts and retain the same replacement");
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.BuildTree) == 1 &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.MissionTree) == 1 && garrison.GetFollower(replacementId),
+        "A fresh quest attempt must recover exactly one credit from each real receipt and retain the same replacement");
     MoveVisitor(dock, player, foremanPosition);
     player.Update(100);
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu must show the finished replacement quest");
     TurnInCouncil(player, *foreman, tutorial.Quest);
     TurnInCouncil(player, *foreman, tutorial.Quest);
     Require(player.GetQuestRewardStatus(tutorial.Quest) && player.GetCurrency(1101) == oil + 50,
@@ -230,6 +243,7 @@ void CheckReplacements()
     {
         Require(replacement, "Failure and retry require the replacement quest data");
         CheckReplacement(false, true, true);
+        CheckReplacement(true, true, true);
         return;
     }
     CheckReplacement(false, replacement != nullptr);
