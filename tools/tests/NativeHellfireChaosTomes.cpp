@@ -5,6 +5,7 @@
 #include "HellfireCitadelAttunements.h"
 #include "HellfireChaosTomes.h"
 #include "CreatureAIRegistry.h"
+#include "CreatureTextMgr.h"
 #include "DraenorShipwright.h"
 #include "GameTime.h"
 #include "Memory.h"
@@ -28,7 +29,8 @@ void RequireChaos(bool condition, char const* message)
     Require(condition, message);
 }
 
-void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool socretharProbe = false, bool darknessProbe = false)
+void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool socretharProbe = false, bool darknessProbe = false,
+    bool archimondeCombat = false)
 {
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     WorldDatabase.DirectExecute(darknessProbe
@@ -169,6 +171,13 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool s
         if (auto const* update = std::getenv("LEGION_DARKNESS_INCARNATE_UPDATE"))
             ApplyHighmaulMigration(update);
     }
+    if (archimondeCombat)
+    {
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_ai_instance SELECT * FROM legion_world.creature_ai_instance WHERE instanceId=1448 AND entry=91331");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE smart_scripts SELECT * FROM legion_world.smart_scripts "
+            "WHERE (source_type=0 AND entryorguid IN(91331,-504707)) OR (source_type=9 AND entryorguid=9133100)");
+        WorldDatabase.DirectExecute("CREATE TEMPORARY TABLE creature_text SELECT * FROM legion_world.creature_text WHERE CreatureID=91331");
+    }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
 
     std::string sql =
@@ -220,6 +229,13 @@ void LoadChaosTomes(bool councilProbe = false, bool assaultProbe = false, bool s
     sObjectMgr->GetGenerator<HighGuid::Creature>()->Set(darknessProbe ? 25394190 : 510000);
     HashMapHolder<Pet>::SetSize(300);
     sObjectMgr->LoadCreatures();
+    if (archimondeCombat)
+    {
+        sObjectMgr->LoadCreatureAIInstance();
+        sCreatureTextMgr->LoadCreatureTexts();
+        sSmartScriptMgr->LoadSmartAIFromDB();
+        AIRegistry::Initialize();
+    }
     if (darknessProbe)
     {
         sQuestDataStore->LoadCreatureQuestRelations();
