@@ -35,6 +35,8 @@ bool Fight(LootPlayer& player, Creature& table, uint32 record, std::vector<uint6
     garrison.AddMission(record);
     auto* mission = garrison.GetMissionByRecID(record);
     Require(mission && mission->PacketInfo.State == MISSION_STATE_AVAILABLE, "Original naval mission must be offered");
+    auto const initialVictories = garrison.GetShipyardVictories(2);
+    auto const initialTreasures = garrison.GetShipyardVictories(3);
     auto const oil = player.GetCurrency(1101);
     WorldPackets::Garrison::GarrisonStartMission start{WorldPacket(CMSG_GARRISON_START_MISSION)};
     start.NpcGUID = table.GetGUID();
@@ -53,7 +55,11 @@ bool Fight(LootPlayer& player, Creature& table, uint32 record, std::vector<uint6
     player.GetSession()->HandleGarrisonCompleteMission(complete);
     mission = garrison.GetMissionByRecID(record);
     if (!mission)
+    {
+        Require(garrison.GetShipyardVictories(2) == initialVictories && garrison.GetShipyardVictories(3) == initialTreasures,
+            "A naval loss must leave both upgrade counters unchanged");
         return false;
+    }
     Require(mission->PacketInfo.State == MISSION_STATE_WAITING_BONUS || mission->PacketInfo.State == MISSION_STATE_WAITING_OWERMAX_BONUS,
         "A completed naval mission must either be a genuine loss or await its reward");
     uint32 const victories = garrison.GetShipyardVictories(2), treasures = garrison.GetShipyardVictories(3);
@@ -169,6 +175,9 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
         MoveVisitor(dock, player, foremanPosition);
     else
         PortToDock(player, dock, foremanPosition);
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(first.Quest) && !player.PlayerTalkClass->GetQuestMenu().HasItem(second.Quest),
+        "The foreman menu must wait for the faction blockade reward");
     Accept(player, *foreman, first.Quest);
     Require(!player.IsActiveQuest(first.Quest), "The first upgrade requires the actual previous quest receipt");
     player.SetRewardedQuest(first.PreviousQuest);
@@ -181,7 +190,9 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
         return;
     }
 
-    Require(foreman->hasQuest(first.Quest) && foreman->hasQuest(second.Quest), "The original foreman must offer both faction quests");
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(first.Quest) && !player.PlayerTalkClass->GetQuestMenu().HasItem(second.Quest),
+        "The blockade reward must open only the first upgrade in the foreman menu");
     Accept(player, *foreman, second.Quest);
     Require(!player.IsActiveQuest(second.Quest), "Naval Domination must wait for the real level-two reward");
     auto const* opposite = sQuestDataStore->GetQuestTemplate(horde ? DraenorShipyardUpgrades::AllianceFleet.Quest : DraenorShipyardUpgrades::HordeFleet.Quest);
@@ -227,7 +238,7 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
     TurnInCouncil(player, *foreman, first.Quest);
     Require(player.GetQuestRewardStatus(first.Quest) && garrison.GetShipyardLevel() == 2 && garrison.GetShipyardCapacity() == 8 &&
         player.GetMoney() == firstMoney - 10000000 && player.GetCurrency(824) == firstResources - 1000 &&
-        player.GetItemCount(127270, false) == 1,
+        player.GetItemCount(127270, false) == 1 && garrison.CanQueueShipyardOrder(shipOrder, 6) && !garrison.CanQueueShipyardOrder(shipOrder, 7),
         "The original paid level-two reward must deliver exactly one Submarine blueprint and eight fleet slots");
     std::cout << "POINT received the original level-two upgrade and blueprint for " << first.Quest << std::endl;
     if (khadgar)
@@ -251,6 +262,8 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
             << (horde ? "Horde" : "Alliance") << std::endl;
         MoveVisitor(dock, player, foremanPosition);
     }
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(second.Quest), "The paid second-tier dock must open Naval Domination in the foreman menu");
     Accept(player, *foreman, second.Quest);
     Require(player.IsActiveQuest(second.Quest) && !player.CanCompleteQuest(second.Quest), "The second native quest must start after the real upgrade");
     MoveVisitor(dock, player, tablePosition);
@@ -264,12 +277,17 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
     std::cout << "POINT reached twenty-five true Treasure victories for " << second.Quest << std::endl;
     MoveVisitor(dock, player, foremanPosition);
     Require(player.CanRewardQuest(secondQuest, false), "Twenty-five real Treasure victories must admit the original turn-in");
+    AbandonShipShape(player, second.Quest);
+    Accept(player, *foreman, second.Quest);
+    Require(CriterionCount(player, second.CriteriaTree) == 25 && player.CanRewardQuest(secondQuest, false),
+        "Reacceptance must restore all twenty-five earned Treasure victories");
     auto const secondMoney = player.GetMoney();
     player.ModifyCurrency(824, 2499 - int32(player.GetCurrency(824)), false, true);
     TurnInCouncil(player, *foreman, second.Quest);
     Require(garrison.GetShipyardLevel() == 2 && !player.GetQuestRewardStatus(second.Quest) && player.GetMoney() == secondMoney,
         "A one-resource shortfall must leave the gold and pending upgrade untouched");
     player.ModifyCurrency(824, 1, false, true);
+    TurnInCouncil(player, *foreman, second.Quest);
     TurnInCouncil(player, *foreman, second.Quest);
     Require(player.GetQuestRewardStatus(second.Quest) && garrison.GetShipyardLevel() == 3 && garrison.GetShipyardCapacity() == 10 &&
         player.GetMoney() == secondMoney - 25000000 && !player.GetCurrency(824) && player.GetItemCount(127267, false) == 1 &&

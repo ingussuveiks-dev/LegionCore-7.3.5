@@ -18,13 +18,16 @@ record = "?RecordShipyardVictory@Garrison@@"
 refresh = "?RefreshShipyardUpgradeObjectives@Garrison@@"
 upgrade = "?UpgradeShipyard@Garrison@@"
 capacity = "?CanQueueShipyardOrder@Garrison@@"
+reward = "?RewardQuest@Player@@"
+reward_internal = "?RewardQuestInternal@Player@@"
 for caller, callee in (
     ("?Complete@Mission@@", record),
     ("?Complete@Mission@@", refresh),
     (refresh, criteria),
     (refresh, "?AchieveCriteriaCredit@Player@@"),
-    ("?RewardQuest@Player@@", upgrade),
-    ("?RewardQuest@Player@@", "?SaveToDB@Garrison@@"),
+    (reward, reward_internal),
+    (reward_internal, upgrade),
+    (reward_internal, "?SaveToDB@Garrison@@"),
     ("?CreateShipment@Garrison@@", capacity),
     ("?PlaceShipment@Garrison@@", capacity),
     ("?CheckCast@Spell@@", capacity),
@@ -39,7 +42,8 @@ for prefix, obj in (
     ("?RestoreShipyard@Garrison@@", "Garrison.obj"),
     (capacity, "Garrison.obj"),
     ("?Complete@Mission@@", "GarrisonMission.obj"),
-    ("?RewardQuest@Player@@", "Player.obj"),
+    (reward, "Player.obj"),
+    (reward_internal, "Player.obj"),
     ("?CheckCast@Spell@@", "Spell.obj"),
 ):
     line = rf"^\s+\w+:\w+\s+{re.escape(prefix)}\S+\s+[0-9a-fA-F]{{16}}\s+f(?: i)?\s+{re.escape(obj)}$"
