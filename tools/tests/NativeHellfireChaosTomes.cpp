@@ -366,13 +366,29 @@ void CheckRepairedTomes(size_t modeIndex)
     MapInstanced host(CitadelMap, 320);
     auto const firstMode = Difficulties[modeIndex];
     auto const repeatMode = Difficulties[(modeIndex + 1) % Difficulties.size()];
+    struct RestoreClock
+    {
+        time_t Now = GameTime::GameTime;
+        time_t Reset = sWorld->getNextInstanceWeeklyReset();
+        ~RestoreClock()
+        {
+            GameTime::GameTime = Now;
+            sWorld->*Access(HighmaulWeeklyResetTag{}) = Reset;
+        }
+    } clock;
     std::cout << "POINT prepared Citadel raid for mode " << unsigned(firstMode) << std::endl;
     bool reached33 = false;
-    uint32 ownedRolls = 0;
-    for (auto const mode : {firstMode, repeatMode})
+    uint32 ownedRolls = 0, resetRolls = 0;
+    for (unsigned pass = 0; pass < 3; ++pass)
     {
-        bool const first = mode == firstMode;
-        InstanceMap raid(CitadelMap, 320, character * 10 + mode, mode, &host);
+        bool const first = pass == 0;
+        bool const newWeek = pass == 2;
+        auto const mode = first ? firstMode : repeatMode;
+        if (!first)
+            GameTime::GameTime = clock.Reset - (newWeek ? 0 : 1);
+        if (newWeek)
+            sWorld->*Access(HighmaulWeeklyResetTag{}) = clock.Reset + WEEK;
+        InstanceMap raid(CitadelMap, 320, character * 10 + mode + (newWeek ? 10000000 : 0), mode, &host);
         auto* save = sInstanceSaveMgr->AddInstanceSave(CitadelMap, raid.GetInstanceId(), mode, 0, {}, 0, true, true);
         RequireChaos(save, "Missing private Citadel raid save");
         raid.CreateInstanceData(save);
@@ -393,7 +409,8 @@ void CheckRepairedTomes(size_t modeIndex)
             RequireChaos(leader.GetItemCount(ChaosTome) == before, "The encounter must leave the Tome in native corpse loot");
             RequireChaos(!ContainsQuestLoot(outsider, boss, ChaosTome) && !outsider.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
                 "An untapped outsider received a Tome or weekly receipt");
-            RequireChaos(!ContainsQuestLoot(late, boss, ChaosTome), "A late quest acceptance opened an old Tome chance");
+            if (!newWeek)
+                RequireChaos(!ContainsQuestLoot(late, boss, ChaosTome), "A late quest acceptance opened an old Tome chance");
             if (first)
             {
                 if (!reached33 && ContainsQuestLoot(leader, boss, ChaosTome, true))
@@ -411,20 +428,39 @@ void CheckRepairedTomes(size_t modeIndex)
                     RequireChaos(participant->IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
                         "A tapped raid member lost their first-kill receipt");
             }
-            else
+            else if (!newWeek)
             {
                 RequireChaos(!ContainsQuestLoot(member, boss, ChaosTome), "Changing difficulty allowed a second weekly Tome roll");
+                RequireChaos(late.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, firstMode),
+                    "The reloaded receipt must still apply just before the weekly reset");
                 RequireChaos(!member.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
                     "Changing difficulty consumed another Tome receipt");
+            }
+            else
+            {
+                RequireChaos(!late.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, firstMode) &&
+                    late.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
+                    "At the weekly boundary a fresh kill must replace the expired eligibility with a new receipt");
+                resetRolls += ContainsQuestLoot(late, boss, ChaosTome, true);
             }
         }
         visit.Leave();
         if (first)
+        {
             late.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(ChaosQuest), nullptr);
+            ReloadSavedRaidLockouts(late);
+        }
+        else if (newWeek)
+        {
+            ReloadSavedRaidLockouts(late);
+            for (auto const& source : HellfireChaosTomes::CorpseSources)
+                RequireChaos(late.IsPlayerLootCooldown(source.Entry, TYPE_CREATURE, mode),
+                    "Login must restore every new-week receipt even if the Tome did not drop");
+        }
     }
-    RequireChaos(reached33 && ownedRolls, "The independent corpse rolls did not yield any real loot");
-    std::cout << "PASS all ten authentic bosses, independent native loot and cross-mode weekly lock in mode "
-        << unsigned(firstMode) << " with " << ownedRolls << " member Tomes" << std::endl;
+    RequireChaos(reached33 && ownedRolls && resetRolls, "The independent corpse rolls did not yield real loot in both weeks");
+    std::cout << "PASS all ten authentic bosses, saved cross-mode weekly lock and reset in mode "
+        << unsigned(firstMode) << " with " << ownedRolls << " first-week and " << resetRolls << " new-week member Tomes" << std::endl;
 }
 
 void CheckChaosTomes()
