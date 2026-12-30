@@ -148,9 +148,18 @@ void CheckEquipmentFaction(bool horde, bool fixed)
         traveler->Update(100);
     }
 
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu must wait for the replacement quest reward");
     Accept(player, *foreman, tutorial.Quest);
     Require(!player.IsActiveQuest(tutorial.Quest), "The replacement battle must be rewarded before the equipment offer");
     player.SetRewardedQuest(previous.Quest);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(foreman->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest) &&
+            !player.PlayerTalkClass->GetQuestMenu().HasItem(foreign.Quest),
+            "The upper foreman menu must offer only the matching equipment quest after the replacement reward");
+    }
     Accept(player, *foreman, tutorial.Quest);
     if (!fixed)
     {
@@ -171,6 +180,8 @@ void CheckEquipmentFaction(bool horde, bool fixed)
 
     MoveVisitor(dock, peer, oldForemanPosition);
     peer.SetRewardedQuest(previous.Quest);
+    peer.PrepareQuestMenu(oldForeman->GetGUID());
+    Require(!peer.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The older foreman menu must omit the equipment quest");
     Accept(peer, *oldForeman, tutorial.Quest);
     Require(!peer.IsActiveQuest(tutorial.Quest), "The older foreman spawn cannot open the specialist quest");
     MoveVisitor(dock, peer, foremanPosition);
@@ -270,9 +281,12 @@ void CheckEquipmentFaction(bool horde, bool fixed)
     TurnInCouncil(player, *foreman, tutorial.Quest);
     Require(!player.GetQuestRewardStatus(tutorial.Quest), "The foreman cannot reward the specialist quest");
     MoveVisitor(dock, player, specialistPosition);
+    player.PrepareQuestMenu(specialist->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The specialist menu must show the finished equipment quest");
     TurnInCouncil(player, *specialist, tutorial.Quest);
+    auto const money = player.GetMoney();
     TurnInCouncil(player, *specialist, tutorial.Quest);
-    Require(player.GetQuestRewardStatus(tutorial.Quest) && !player.HasItemCount(BlueprintItem) &&
+    Require(player.GetQuestRewardStatus(tutorial.Quest) && player.GetMoney() == money && !player.HasItemCount(BlueprintItem) &&
         source->IsQuestObjectExpired() && !peerSource->IsQuestObjectExpired(),
         "The actual specialist must consume the blueprint once, leaving the other attempt intact");
     std::cout << "PASS original offer, specialist gossip, private retryable blueprint, full bags and native reward " << tutorial.Quest << std::endl;
