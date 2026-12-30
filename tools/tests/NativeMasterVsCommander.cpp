@@ -31,8 +31,9 @@ void RunMission(LootPlayer& player, Creature& table, uint32 record, std::vector<
     auto& garrison = *player.GetGarrison();
     auto* mission = garrison.GetMissionByRecID(record);
     auto const* native = sGarrMissionStore.LookupEntry(record);
-    Require(mission && mission->PacketInfo.State == MISSION_STATE_AVAILABLE && native && native->MissionCost > 0 &&
-        native->MissionCostCurrencyTypesID == 1101, "The original paid mission must be offered");
+    Require(mission && mission->PacketInfo.State == MISSION_STATE_AVAILABLE && native && native->MaxFollowers <= fleet.size() &&
+        native->MissionCost > 0 && native->MissionCostCurrencyTypesID == 1101, "The original paid mission must be offered");
+    Require(!Find(record) || native->MissionCost == 150, "Every legendary fleet mission must cost the original 150 Oil");
 
     WorldPackets::Garrison::GarrisonStartMission start{WorldPacket(CMSG_GARRISON_START_MISSION)};
     start.NpcGUID = table.GetGUID();
@@ -50,8 +51,12 @@ void RunMission(LootPlayer& player, Creature& table, uint32 record, std::vector<
     player.GetSession()->HandleGarrisonCompleteMission(complete);
     Require(mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS, "The native packet must reject completion before the deadline");
 
-    // Keep the native timing check and result paths while making the private long missions finish in the probe.
-    mission->PacketInfo.StartTime = GameTime::GetGameTime() - mission->PacketInfo.Duration;
+    // Exercise the completion boundary without waiting for the private long missions.
+    auto const now = GameTime::GetGameTime();
+    mission->PacketInfo.StartTime = now - (mission->PacketInfo.Duration - 1);
+    player.GetSession()->HandleGarrisonCompleteMission(complete);
+    Require(mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS, "The mission must remain active one second before the deadline");
+    mission->PacketInfo.StartTime = now - mission->PacketInfo.Duration;
     mission->PacketInfo.SuccesChance = victory ? 100u : 1u;
     player.GetSession()->HandleGarrisonCompleteMission(complete);
     mission = garrison.GetMissionByRecID(record);
@@ -104,9 +109,16 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     auto const* quest = sQuestDataStore->GetQuestTemplate(MasterVsCommander);
     Require(khadgar && table && quest && khadgar->hasInvolvedQuest(MasterVsCommander), "Missing the original legendary dock offer or table");
     PortToDock(player, dock, khadgarPosition);
+    player.PrepareQuestMenu(khadgar->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(MasterVsCommander), "Khadgar's menu must wait for Command of the Seas");
     Accept(player, *khadgar, MasterVsCommander);
     Require(!player.IsActiveQuest(MasterVsCommander), "The chart hunt must wait for Command of the Seas");
     player.SetRewardedQuest(DraenorShipyardUpgrades::CommandOfTheSeas);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(khadgar->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(MasterVsCommander), "The upgraded faction dock must offer the chart quest");
+    }
     Accept(player, *khadgar, MasterVsCommander);
     if (!fixed)
     {
@@ -124,6 +136,15 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     Require(!garrison.GetMissionByRecID(Missions.back().Record), "The final mission cannot be inserted ahead of the actual sequence");
 
     auto const stage = [&] { return garrison.GetBuildingData(ShipyardBuildingType, BUILDING_DATA_LEGENDARY_FLEET_STAGE); };
+    auto const claimStage = [&](std::size_t step)
+    {
+        auto const record = Missions[step].Record;
+        Require(stage() == step, "Winning without claiming must leave the quest at the current mission");
+        ClaimMission(player, *table, record);
+        ClaimMission(player, *table, record);
+        Require(stage() == step + 1, "Each mission claim must advance the sequence exactly once");
+        std::cout << "POINT " << (horde ? "Horde" : "Alliance") << " mission " << record << " claimed stage " << stage() << std::endl;
+    };
     player.ModifyCurrency(1101, 2000, false, true);
     std::vector<uint64> fleet;
     for (uint32 shipId : {529, 491, 470})
@@ -147,15 +168,15 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     Require(stage() == 0 && !garrison.GetMissionByRecID(Missions[1].Record),
         "A lost mission cannot advance the legendary sequence");
     RunMission(player, *table, Missions.front().Record, fleet, true);
-    ClaimMission(player, *table, Missions.front().Record);
-    ClaimMission(player, *table, Missions.front().Record);
+    claimStage(0);
     Require(stage() == 1 && garrison.GetMissionByRecID(south) && !garrison.GetMissionByRecID(Missions[1].Record),
         "The real first claim must advance once and the next mission must wait for South Sea");
     RunMission(player, *table, south, fleet, true);
     ClaimMission(player, *table, south);
+    Require(garrison.GetBuildingData(ShipyardBuildingType, BUILDING_DATA_SOUTH_SEA_CLEARED_UNTIL) >= GameTime::GetGameTime() + WEEK - 2,
+        "A genuine South Sea victory must open that sea for one week");
     RunMission(player, *table, Missions[1].Record, fleet, true);
-    ClaimMission(player, *table, Missions[1].Record);
-    Require(stage() == 2, "The second claim must advance to the third mission");
+    claimStage(1);
 
     AbandonShipShape(player, MasterVsCommander);
     OpenFleet(player, *table);
@@ -166,13 +187,13 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     MoveVisitor(dock, player, tablePosition);
     RunMission(player, *table, Missions[2].Record, fleet, true);
     garrison.SetBuildingData(ShipyardBuildingType, BUILDING_DATA_BARRIER_SEA_CLEARED_UNTIL, uint32(GameTime::GetGameTime() - 1));
-    ClaimMission(player, *table, Missions[2].Record);
+    claimStage(2);
     Require(stage() == 3 && !garrison.CanStartLegendaryFleetMission(Missions[3].Record) && garrison.GetMissionByRecID(barrier),
         "An expired week must make the real Barrier Sea blockade available again");
     RunMission(player, *table, barrier, fleet, true);
     ClaimMission(player, *table, barrier);
     RunMission(player, *table, Missions[3].Record, fleet, true);
-    ClaimMission(player, *table, Missions[3].Record);
+    claimStage(3);
     Require(stage() == 4 && !player.HasItemCount(DraenicSeaChart, 1, false), "The four early wins must never grant the final chart");
     RunMission(player, *table, Missions.back().Record, fleet, true);
     FillCoinBags(player);
@@ -180,8 +201,7 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     Require(stage() == 4 && garrison.GetMissionByRecID(Missions.back().Record) && !player.HasItemCount(DraenicSeaChart, 1, false),
         "Full bags must preserve the successful final mission for an actual reward claim");
     player.DestroyItemCount(25, player.GetItemCount(25), true);
-    ClaimMission(player, *table, Missions.back().Record);
-    ClaimMission(player, *table, Missions.back().Record);
+    claimStage(4);
     Require(stage() == Missions.size() && player.GetItemCount(DraenicSeaChart, false) == 1 &&
         player.GetQuestStatus(MasterVsCommander) == QUEST_STATUS_COMPLETE && garrison.HasLegendaryFleetChartReceipt(),
         "The final native claim and replay must leave exactly one earned chart and one completed quest");
@@ -191,12 +211,15 @@ void CheckLegendaryFleet(bool horde, bool fixed)
     Require(stage() == Missions.size() - 1 && garrison.GetMissionByRecID(Missions.back().Record) &&
         !garrison.GetMissionByRecID(Missions.front().Record), "A lost chart must reopen only the final original mission");
     RunMission(player, *table, Missions.back().Record, fleet, true);
-    ClaimMission(player, *table, Missions.back().Record);
+    claimStage(4);
 
     MoveVisitor(dock, player, khadgarPosition);
+    player.PrepareQuestMenu(khadgar->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(MasterVsCommander), "Khadgar's menu must show the finished chart quest");
     TurnInCouncil(player, *khadgar, MasterVsCommander);
+    auto const money = player.GetMoney();
     TurnInCouncil(player, *khadgar, MasterVsCommander);
-    Require(player.GetQuestRewardStatus(MasterVsCommander) && !player.HasItemCount(DraenicSeaChart, 1, false),
+    Require(player.GetQuestRewardStatus(MasterVsCommander) && player.GetMoney() == money && !player.HasItemCount(DraenicSeaChart, 1, false),
         "The original dock Khadgar must consume the earned chart at turn-in");
     std::cout << "PASS five timed original missions, two seas, retry, abandonment, full bags and the original chart turn-in for "
         << (horde ? "Horde" : "Alliance") << std::endl;
