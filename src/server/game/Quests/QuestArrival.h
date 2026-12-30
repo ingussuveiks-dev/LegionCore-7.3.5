@@ -18,6 +18,7 @@ constexpr Route Routes[] = {
     {4475, 10275, 254036}, // Triangulation Point Two
     {5881, 25621, 267090}, // Field Test: Gnomecorder
     {5940, 25930, 266737}, // Ascending the Vale
+    {6304, 27610, 262110}, // Scouting the Shore (Horde)
     {6571, 28635, 258219}  // A Haunting in Hillsbrad
 };
 

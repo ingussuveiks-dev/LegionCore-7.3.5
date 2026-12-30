@@ -10,3 +10,5 @@ Salīdzinājumā mainījās tikai šie divi kvestu ieraksti. Neizsekotie aktieru
 Šajā kārtā labots audita rīks, tāpēc pārbaudes izmantoja esošo izvietoto būvi un agrāko servera izspēļu pierādījumus. Pirmajā kataloga izsaukumā iebūvētajam Python trūka moduļu ceļa. Pirmajā binārajā pārbaudē izsaukumam trūka Release mapes argumenta. Abi izsaukumi pēc precizēšanas beidzās ar izejas kodu 0. Darba avāriju inventārs un servera žurnāli pārbaudēs nemainījās. Lokālajā arhīvā `build-extractors/bin/Release/fixed/2026-12-30-level-quest-credit-catalog` salīdzinātas 32 diagnostikas datņu kontrolsummas. `diagnostics-manifest.csv` SHA-256 ir `DB0C041BA695F6CAF90C6803FDEFBF0D9E1149ED021D6ED3ED8FC4BF04455FE5`.
 
 Atvērtas paliek abu kvestu klienta ainas un vizuālie efekti, kā arī *Mo’ Better Shredder* priekšgājēju piedāvājumu secība. [Wrathion klienta pārbaudes](draenor-wrathion-zangarra-flyover-2026-12-30.md)
+
+Turpinājumā *Mo’ Better Shredder* priekšgājēju secība un Ordas izlūkošanas ieskaite salabota un pārbaudīta serverī. [Twilight Shores audits](twilight-shore-predecessors-2026-12-30.md)
