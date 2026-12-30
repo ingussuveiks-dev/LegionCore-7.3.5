@@ -13,3 +13,5 @@ Darba `worldserver.exe` SHA-256 ir `695C9E739149BC5D3EC6892D58A81C08D52C291F449B
 Lokālajā `build-extractors/bin/Release/fixed/2026-12-30-twilight-shore-predecessors` arhīvā saglabātas 175 pārbaudītas diagnostikas datnes. Saraksta `diagnostics-manifest.csv` SHA-256 ir `CB10C3CA855419A50C8D7DB602E06C753D7ADE6CA40249C3E2ECA87AFF64C4E5`.
 
 Klientā vēl jāpārbauda pludmales trigera ierašanās paziņojums, kvesta marķieri pie Rok’tar un Juice un pilna aizstāvēšanas izspēle.
+
+Turpinājumā serverī salabota un pārbaudīta arī Alianses 27341 ieskaite un abas pārejas uz *Bird Down! Bird Down!*. [Alianses audits](alliance-shore-scouting-2026-12-31.md)

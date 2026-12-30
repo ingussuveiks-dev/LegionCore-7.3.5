@@ -22992,8 +22992,15 @@ bool Player::SatisfyQuestPrevChain(Quest const* qInfo, bool msg)
     if (qInfo->prevChainQuests.empty())
         return true;
 
+    // Emry can send the player to Thordun after either assignment is rewarded.
+    // The other assignment can still be active and turned in independently.
+    bool const birdDownReady = qInfo->GetQuestId() == 27514 &&
+        (GetQuestRewardStatus(27341) || GetQuestRewardStatus(27366));
     for (PrevChainQuests::const_iterator iter = qInfo->prevChainQuests.begin(); iter != qInfo->prevChainQuests.end(); ++iter)
     {
+        if (birdDownReady && (*iter == 27341 || *iter == 27366))
+            continue;
+
         QuestStatusData* q_status = getQuestStatus(*iter);
         // If any of the previous quests in chain active, return false
         if (q_status && q_status->Status != QUEST_STATUS_NONE)
