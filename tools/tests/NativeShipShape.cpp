@@ -276,9 +276,15 @@ void CheckNavalCommander(LootPlayer& player, LootPlayer& visitor, Map& dock, boo
         return;
     }
 
+    player.PrepareQuestMenu(starter->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu offered Naval Commander before the faction invasion");
     Accept(player, *starter, tutorial.Quest);
     Require(!player.IsActiveQuest(tutorial.Quest), "The player must progress past the faction invasion before the first mission");
     player.SetRewardedQuest(horde ? 37889 : 38435);
+    player.PrepareQuestMenu(starter->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest) &&
+        !player.PlayerTalkClass->GetQuestMenu().HasItem(horde ? 39056 : 39243),
+        "The foreman menu must offer only the matching Naval Commander after Ship Shape and the invasion");
     Accept(player, *starter, tutorial.Quest);
     Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_INCOMPLETE && !player.GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit),
         "The dock foreman must offer the quest after Ship Shape without handing out the meeting objective");
@@ -355,7 +361,8 @@ void CheckNavalCommander(LootPlayer& player, LootPlayer& visitor, Map& dock, boo
         << " current ship mission " << garrison.GetFollower(ship)->PacketInfo.CurrentMissionID
         << " success chance " << mission->PacketInfo.SuccesChance << std::endl;
     Require(player.GetCurrency(1101) == 20 && mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS && mission->PacketInfo.Duration == 60 &&
-        player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree) == 1 && garrison.GetFollower(ship)->PacketInfo.CurrentMissionID == tutorial.Mission,
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree) == 1 && !player.GetQuestObjectiveData(tutorial.Quest, tutorial.CompleteTree) &&
+        garrison.GetFollower(ship)->PacketInfo.CurrentMissionID == tutorial.Mission,
         "The actual launch must lock the received transport, debit exactly five Oil and give only the start milestone");
 
     WorldPackets::Garrison::GarrisonCompleteMission complete{WorldPacket(CMSG_GARRISON_COMPLETE_MISSION)};
@@ -399,6 +406,11 @@ void CheckNavalCommander(LootPlayer& player, LootPlayer& visitor, Map& dock, boo
         player.Update(100);
     Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE && player.GetCurrency(1101) == 20,
         "A fresh quest attempt must restore the real previously completed mission without starting another one");
+    Require(player.GetQuestObjectiveData(tutorial.Quest, tutorial.MeetCredit) == 1 &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.StartTree) == 1 && player.GetQuestObjectiveData(tutorial.Quest, tutorial.CompleteTree) == 1,
+        "The renewed quest did not retain exactly one meeting, one launch and one successful mission credit");
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The upper foreman's menu omitted the finished Naval Commander");
     TurnInCouncil(player, *foreman, tutorial.Quest);
     auto const money = player.GetMoney();
     TurnInCouncil(player, *foreman, tutorial.Quest);
