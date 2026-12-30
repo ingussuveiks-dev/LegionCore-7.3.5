@@ -16,7 +16,9 @@ symbol = native["symbol"]
 upgrade = "?HasUpgradedLegendaryShipyard@"
 recover = "?CreditUpgradedLegendaryShipyard@"
 receiver = "?IsFinalAssaultReceiver@"
-reward = "?CanRewardQuest@Player@@QEAA_NPEBVQuest@@_N"
+can_reward = "?CanRewardQuest@Player@@QEAA_NPEBVQuest@@_N"
+reward = "?RewardQuest@Player@@"
+reward_internal = "?RewardQuestInternal@Player@@"
 
 for caller, callee in (
     (upgrade, "?GetShipyardLevel@Garrison@@"),
@@ -26,12 +28,13 @@ for caller, callee in (
     ("?OnEnterMap@Player@@", recover),
     ("?CanStartQuestAt@Player@@", receiver),
     ("?CanCompleteQuest@Player@@", upgrade),
-    (reward, upgrade),
-    ("?RewardQuest@Player@@", reward),
+    (can_reward, upgrade),
+    (reward, reward_internal),
+    (reward_internal, can_reward),
 ):
     assert symbol(callee) in calls(caller), (caller, callee)
 
-for prefix in (upgrade, recover, "?CanStartQuestAt@Player@@", "?RewardQuest@Player@@"):
+for prefix in (upgrade, recover, "?CanStartQuestAt@Player@@", reward, reward_internal):
     line = rf"^\s+\w+:\w+\s+{re.escape(prefix)}\S+\s+[0-9a-fA-F]{{16}}\s+f(?: i)?\s+Player\.obj$"
     assert re.search(line, mapping, re.M | re.I), prefix
 

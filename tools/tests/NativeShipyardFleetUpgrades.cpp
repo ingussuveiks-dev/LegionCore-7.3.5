@@ -142,10 +142,17 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
         Require(khadgar && khadgar->hasInvolvedQuest(CommandOfTheSeas), "The original dock Khadgar must be able to receive the quest");
         khadgarPosition.Relocate(placement->posX - 2.f, placement->posY, placement->posZ, placement->orientation);
         PortToDock(player, dock, khadgarPosition);
+        player.PrepareQuestMenu(khadgar->GetGUID());
+        Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(CommandOfTheSeas), "Khadgar's menu must wait for The Final Assault reward");
         Accept(player, *khadgar, CommandOfTheSeas);
         Require(!player.IsActiveQuest(CommandOfTheSeas), "The legendary fleet branch must wait for The Final Assault");
         player.SetRewardedQuest(BladefuryInfiltration::Quest);
         player.SetRewardedQuest(FinalAssault);
+        if (commandFixed)
+        {
+            player.PrepareQuestMenu(khadgar->GetGUID());
+            Require(player.PlayerTalkClass->GetQuestMenu().HasItem(CommandOfTheSeas), "The faction dock Khadgar must offer the quest after The Final Assault");
+        }
         std::cout << "POINT Khadgar start " << khadgar->hasQuest(CommandOfTheSeas)
             << " source admission " << player.CanStartQuestAt(*khadgar, CommandOfTheSeas)
             << " eligible " << player.CanTakeQuest(commandQuest, false)
@@ -234,6 +241,15 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
         "The level-one native order cap must include the two owned ships");
     auto const firstMoney = player.GetMoney();
     auto const firstResources = player.GetCurrency(824);
+    if (khadgar)
+    {
+        player.ModifyCurrency(824, 999 - int32(firstResources), false, true);
+        TurnInCouncil(player, *foreman, first.Quest);
+        Require(garrison.GetShipyardLevel() == 1 && player.GetMoney() == firstMoney && player.GetCurrency(824) == 999 &&
+            !player.GetQuestRewardStatus(first.Quest) && !player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded),
+            "An unpaid upgrade must leave Khadgar's objective outstanding");
+        player.ModifyCurrency(824, int32(firstResources) - 999, false, true);
+    }
     TurnInCouncil(player, *foreman, first.Quest);
     TurnInCouncil(player, *foreman, first.Quest);
     Require(player.GetQuestRewardStatus(first.Quest) && garrison.GetShipyardLevel() == 2 && garrison.GetShipyardCapacity() == 8 &&
@@ -253,6 +269,15 @@ void CheckFleet(bool horde, bool fixed, bool commandProbe, bool commandFixed)
         Accept(player, *khadgar, CommandOfTheSeas);
         Require(player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded) == 1 && player.CanRewardQuest(commandQuest, false),
             "Reaccepting after a real paid upgrade must recover the earned dock objective");
+        player.SetQuestObjectiveData(commandQuest, &commandQuest->GetObjectives().front(), 0);
+        PortToDock(player, mainland, TrailCamp);
+        PortToDock(player, dock, khadgarPosition);
+        player.Update(100);
+        Require(player.GetQuestObjectiveData(CommandOfTheSeas, DocksUpgraded) == 1,
+            "Returning to the dock must recover a missing quest objective from the paid upgrade");
+        player.PrepareQuestMenu(khadgar->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(CommandOfTheSeas) && player.CanRewardQuest(commandQuest, false),
+            "Khadgar's menu must show the finished upgrade quest");
         TurnInCouncil(player, *khadgar, CommandOfTheSeas);
         auto const rewardedMoney = player.GetMoney();
         TurnInCouncil(player, *khadgar, CommandOfTheSeas);
