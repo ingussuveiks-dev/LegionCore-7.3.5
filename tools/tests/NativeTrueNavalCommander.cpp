@@ -93,9 +93,18 @@ bool CheckCommander(bool horde, bool fixed, bool exerciseLoss, bool verifyElapse
     Require(specialist && table && foreman, "Missing original specialist, fleet table or foreman");
     PortToDock(player, dock, specialistPosition);
     player.Update(100);
+    player.PrepareQuestMenu(specialist->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(route.CommanderQuest), "The specialist menu must wait for the blueprint quest reward");
     Accept(player, *specialist, route.CommanderQuest);
     Require(!player.IsActiveQuest(route.CommanderQuest), "The preceding blueprint quest must be rewarded");
     player.SetRewardedQuest(route.Quest);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(specialist->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.CommanderQuest) &&
+            !player.PlayerTalkClass->GetQuestMenu().HasItem(opposite.CommanderQuest),
+            "The specialist menu must offer only the matching blockade quest after the blueprint reward");
+    }
     Accept(player, *specialist, route.CommanderQuest);
     if (!fixed)
     {
@@ -136,10 +145,16 @@ bool CheckCommander(bool horde, bool fixed, bool exerciseLoss, bool verifyElapse
     auto* mission = garrison.GetMissionByRecID(route.BlockadeMission);
     Require(mission && mission->PacketInfo.State == MISSION_STATE_AVAILABLE && !garrison.GetMissionByRecID(opposite.BlockadeMission),
         "The fleet table must offer the original faction blockade");
-    player.ModifyCurrency(1101, 150);
     WorldPackets::Garrison::GarrisonStartMission start{WorldPacket(CMSG_GARRISON_START_MISSION)};
     start.NpcGUID = table->GetGUID();
     start.MissionRecID = route.BlockadeMission;
+    start.FollowerDBIDs = {transportId, destroyerId};
+    player.ModifyCurrency(1101, 49);
+    player.GetSession()->HandleGarrisonStartMission(start);
+    Require(!mission->PacketInfo.StartTime && player.GetCurrency(1101) == 49 &&
+        !destroyer->PacketInfo.CurrentMissionID && !transport->PacketInfo.CurrentMissionID,
+        "A fitted fleet with insufficient Oil must remain available without a charge");
+    player.ModifyCurrency(1101, 101);
     start.FollowerDBIDs = {transportId};
     player.GetSession()->HandleGarrisonStartMission(start);
     Require(!mission->PacketInfo.StartTime && player.GetCurrency(1101) == 150, "A fleet without the fitted ship cannot pay or depart");
@@ -173,8 +188,13 @@ bool CheckCommander(bool horde, bool fixed, bool exerciseLoss, bool verifyElapse
     }
     else
     {
-        // Present the native completion handler with an already elapsed battle in the private fixture.
-        mission->PacketInfo.StartTime = GameTime::GetGameTime() - mission->PacketInfo.Duration;
+        // Test the last second and exact deadline through the native completion handler.
+        auto const elapsed = GameTime::GetGameTime();
+        mission->PacketInfo.StartTime = elapsed - (mission->PacketInfo.Duration - 1);
+        player.GetSession()->HandleGarrisonCompleteMission(complete);
+        Require(mission->PacketInfo.State == MISSION_STATE_IN_PROGRESS && !garrison.HasWonNavalBlockade(),
+            "The blockade must still be in progress one second before its deadline");
+        mission->PacketInfo.StartTime = elapsed - mission->PacketInfo.Duration;
     }
 
     if (exerciseLoss)
@@ -184,8 +204,9 @@ bool CheckCommander(bool horde, bool fixed, bool exerciseLoss, bool verifyElapse
         if (garrison.HasWonNavalBlockade())
             return false;
         Require(!garrison.HasWonNavalBlockade() && !garrison.GetMissionByRecID(route.BlockadeMission) &&
+            player.GetCurrency(1101) == 100 && !destroyer->PacketInfo.CurrentMissionID && !transport->PacketInfo.CurrentMissionID &&
             !player.GetQuestObjectiveData(route.CommanderQuest, route.BlockadeTree) && !player.CanRewardQuest(quest, false),
-            "A failed blockade must leave the native quest reward outstanding");
+            "A failed blockade must release both ships without a refund or quest credit");
         player.GetSession()->HandleGarrisonOpenMissionNpc(open);
         Require(garrison.GetMissionByRecID(route.BlockadeMission) && garrison.GetMissionByRecID(route.BlockadeMission)->PacketInfo.State == MISSION_STATE_AVAILABLE,
             "The same commander must have an available retry after losing the battle");
@@ -224,12 +245,15 @@ bool CheckCommander(bool horde, bool fixed, bool exerciseLoss, bool verifyElapse
     player.GetSession()->HandleGarrisonOpenMissionNpc(open);
     for (unsigned tick = 0; tick < 15; ++tick)
         player.Update(100);
-    Require(player.GetQuestStatus(route.CommanderQuest) == QUEST_STATUS_COMPLETE && garrison.HasWonNavalBlockade(),
-        "Reacceptance must recover the real fitted item and prior mission victory");
+    Require(player.GetQuestStatus(route.CommanderQuest) == QUEST_STATUS_COMPLETE && garrison.HasWonNavalBlockade() &&
+        player.GetQuestObjectiveData(route.CommanderQuest, InstallCredit) == 1 && player.GetQuestObjectiveData(route.CommanderQuest, route.BlockadeTree) == 1,
+        "Reacceptance must recover exactly one credit from each earned objective");
     MoveVisitor(dock, player, specialistPosition);
     TurnInCouncil(player, *specialist, route.CommanderQuest);
     Require(!player.GetQuestRewardStatus(route.CommanderQuest), "The equipment specialist cannot reward the blockade");
     MoveVisitor(dock, player, foremanPosition);
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.CommanderQuest), "The upper foreman menu must show the finished blockade quest");
     auto const oil = player.GetCurrency(1101);
     TurnInCouncil(player, *foreman, route.CommanderQuest);
     TurnInCouncil(player, *foreman, route.CommanderQuest);
