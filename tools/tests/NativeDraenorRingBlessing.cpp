@@ -157,10 +157,21 @@ void CheckRingBlessing(Route const& route, bool fixed)
     auto const* quest = sQuestDataStore->GetQuestTemplate(route.Quest);
     Require(khadgar && quest && quest->GetObjectives().size() == 1 && quest->GetObjectives()[0].ObjectID == BlessingCredit,
         "The original faction dock offer and blessing objective are required");
-    player.SetRewardedQuest(CookingTheBooks::Quest);
+    auto const firstPrerequisite = horde ? DraenorLegendaryFleet::MasterVsCommander : CookingTheBooks::Quest;
+    auto const secondPrerequisite = horde ? CookingTheBooks::Quest : DraenorLegendaryFleet::MasterVsCommander;
+    player.SetRewardedQuest(firstPrerequisite);
+    player.PrepareQuestMenu(khadgar->GetGUID());
+    Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest), "Khadgar's menu must wait for both prerequisites");
     Accept(player, *khadgar, route.Quest);
-    Require(!player.IsActiveQuest(route.Quest), "The ceremony cannot open before the real chart quest was rewarded");
-    player.SetRewardedQuest(DraenorLegendaryFleet::MasterVsCommander);
+    Require(!player.IsActiveQuest(route.Quest), "The ceremony cannot open after only one prerequisite");
+    player.SetRewardedQuest(secondPrerequisite);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(khadgar->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest) &&
+            !player.PlayerTalkClass->GetQuestMenu().HasItem(horde ? LightBeWithYou : DraenorsBlessing),
+            "The dock Khadgar must offer only the matching ceremony after both prerequisites");
+    }
     Accept(player, *khadgar, route.Quest);
     if (!fixed)
     {
@@ -196,8 +207,18 @@ void CheckRingBlessing(Route const& route, bool fixed)
     Require(!RingScene(player, route.RitualScene) && !player.HasAura(Kneel) && !player.GetQuestObjectiveData(route.Quest, BlessingCredit),
         "Cancellation cannot grant credit and must clear the kneeling effect");
     auto const early = StartBlessing(player, *speaker, route);
+    player.getQuestStatus(route.Quest)->SavedScriptData -= 29;
     ReceiveRitualPacket(player, early);
-    Require(!player.GetQuestObjectiveData(route.Quest, BlessingCredit), "Immediate playback acknowledgement is not enough");
+    Require(!player.GetQuestObjectiveData(route.Quest, BlessingCredit), "Playback acknowledgement must wait for the full thirty seconds");
+
+    auto const departed = StartBlessing(player, *speaker, route);
+    PortToDock(player, dock, dockApproach);
+    player.Update(100);
+    ReceiveRitualPacket(player, departed);
+    Require(!RingScene(player, route.RitualScene) && !player.HasAura(route.RitualSpell) && !player.HasAura(Kneel) &&
+        !player.GetQuestObjectiveData(route.Quest, BlessingCredit), "Leaving the ceremony must retire the scene without credit");
+    PortToDock(player, mainland, approach);
+    player.Update(100);
 
     auto const abandoned = StartBlessing(player, *speaker, route);
     WorldPackets::Quest::QuestLogRemoveQuest remove{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
@@ -212,8 +233,9 @@ void CheckRingBlessing(Route const& route, bool fixed)
     player.Update(100);
 
     auto const actual = StartBlessing(player, *speaker, route);
-    Require(actual > abandoned && abandoned > early && early > canceled, "Each legitimate retry must receive a fresh scene instance");
-    player.getQuestStatus(route.Quest)->SavedScriptData -= 60;
+    Require(actual > abandoned && abandoned > departed && departed > early && early > canceled,
+        "Each legitimate retry must receive a fresh scene instance");
+    player.getQuestStatus(route.Quest)->SavedScriptData -= 30;
     ReceiveRitualPacket(player, abandoned);
     Require(!player.GetQuestObjectiveData(route.Quest, BlessingCredit), "An old scene packet must not acknowledge the new instance");
     ReceiveRitualPacket(player, actual);
@@ -235,6 +257,8 @@ void CheckRingBlessing(Route const& route, bool fixed)
     Require(item, "The test character must have an eligible choice in the native ring package");
     Position const turnIn{receiverPlacement->posX - 2.f, receiverPlacement->posY, receiverPlacement->posZ};
     MoveVisitor(mainland, player, turnIn);
+    player.PrepareQuestMenu(receiver->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(route.Quest), "The designated receiver must show the finished blessing quest");
     WorldPackets::Quest::QuestGiverChooseReward reward{WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)};
     reward.QuestGiverGUID = receiver->GetGUID();
     reward.QuestID = route.Quest;

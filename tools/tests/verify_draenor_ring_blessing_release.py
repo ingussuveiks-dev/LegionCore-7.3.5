@@ -17,6 +17,8 @@ terminal = "?OnTrigger@BlessingTerminal@"
 clear = "?ClearRitual@"
 receiver = "?IsRingBlessingReceiver@"
 reward = "?CanRewardQuest@Player@@QEAA_NPEBVQuest@@_N"
+reward_entry = "?RewardQuest@Player@@"
+reward_internal = "?RewardQuestInternal@Player@@"
 cast = "?CastSpell@Unit@@QEAA?AW4SpellCastResult@@PEAV1@I_N"
 
 for caller, callee in (
@@ -28,9 +30,10 @@ for caller, callee in (
     ("?OnUpdate@BlessingPlayer@", "?IncompleteQuest@Player@@"),
     ("?SceneCompleted@Player@@", "?TrigerScene@Player@@"),
     ("?TrigerScene@Player@@", "?OnSceneTrigger@ScriptMgr@@"),
-    ("?RewardQuest@Player@@", receiver),
-    ("?RewardQuest@Player@@", reward),
-    ("?RewardQuest@Player@@", "?RewardQuestPackage@Player@@"),
+    (reward_entry, reward_internal),
+    (reward_internal, receiver),
+    (reward_internal, reward),
+    (reward_internal, "?RewardQuestPackage@Player@@"),
 ):
     assert symbol(callee) in calls(caller), (caller, callee)
 
@@ -40,6 +43,7 @@ for prefix, obj in (
     (clear, "zone_talador.obj"),
     (receiver, "Player.obj"),
     (reward, "Player.obj"),
+    (reward_internal, "Player.obj"),
     ("?SceneCanceled@Player@@", "Player.obj"),
 ):
     line = rf"^\s+\w+:\w+\s+{re.escape(prefix)}\S+\s+[0-9a-fA-F]{{16}}\s+f(?: i)?\s+{re.escape(obj)}$"
