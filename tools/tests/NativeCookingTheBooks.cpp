@@ -146,9 +146,16 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
     PrepareVisitor(traveler, race);
     traveler.SetLevel(100);
     traveler.SetRewardedQuest(FinalAssault);
+    traveler.PrepareQuestMenu(khadgar->GetGUID());
+    Require(!traveler.PlayerTalkClass->GetQuestMenu().HasItem(CookingQuest), "Khadgar's menu must wait for the Tome collection reward");
     Accept(traveler, *khadgar, CookingQuest);
     Require(!traveler.IsActiveQuest(CookingQuest), "The tower story opened before the Tome collection reward");
     traveler.SetRewardedQuest(39000);
+    if (fixed)
+    {
+        traveler.PrepareQuestMenu(khadgar->GetGUID());
+        Require(traveler.PlayerTalkClass->GetQuestMenu().HasItem(CookingQuest), "Khadgar must offer the tower quest at the matching dock");
+    }
     Accept(traveler, *khadgar, CookingQuest);
     Require(traveler.IsActiveQuest(CookingQuest) == fixed, "Cook the Books starter availability did not match the probe variant");
     if (!fixed)
@@ -175,6 +182,9 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
         Require(cordana && cordana->AI() && cordana->CanTargetQuestObject(&traveler) &&
             traveler.GetQuestObjectiveData(CookingQuest, TravelCredit) == 1, "Actual tower arrival did not publish the owner's original Cordana");
         Require(!traveler.GetQuestObjectiveData(CookingQuest, DeliveryCredit), "Arriving automatically handed over the books");
+        EnterTrigger(traveler, TowerTrigger);
+        Require(PersonalActor(traveler, Cordana) == cordana && traveler.GetQuestObjectiveData(CookingQuest, TravelCredit) == 1,
+            "Repeating the tower trigger must retain the original actor and one arrival credit");
 
         auto const firstActor = cordana->GetGUID();
         WorldPackets::Quest::QuestLogRemoveQuest abandon{WorldPacket(CMSG_QUEST_LOG_REMOVE_QUEST)};
@@ -241,8 +251,16 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
         {
             auto* book = tower.GetCreature(guid);
             Require(book && book->IsAlive() && book->CanTargetQuestObject(&traveler), "A real personal tome was missing");
+            witness.DealDamage(book, book->GetHealth());
+            Require(book->IsAlive(), "A different quest attempt must not kill one of the owner's Tomes");
             traveler.DealDamage(book, book->GetHealth());
             Require(!book->IsAlive(), "The real Tome actor did not die through ordinary combat");
+            if (guid != books.back())
+            {
+                traveler.DealDamage(cordana, health);
+                Require(cordana->GetHealth() == health && !cordana->AI()->GetData(Retreat),
+                    "Cordana must stay warded while even one Tome survives");
+            }
         }
         if (race == RACE_ORC)
         {
@@ -254,7 +272,8 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
         else
             traveler.DealDamage(cordana, health);
         Require(cordana->IsAlive() && cordana->AI()->GetData(Retreat), "Cordana must begin retreat alive after actual eligible damage");
-        Require(CanReceiveConfrontation(traveler, cordana), "The genuine Cordana retreat did not authorize the owner for the native hit");
+        Require(!traveler.GetQuestObjectiveData(CookingQuest, Cordana) && CanReceiveConfrontation(traveler, cordana) &&
+            !CanReceiveConfrontation(witness, cordana), "The retreat must leave credit pending and authorize only the owner for the native hit");
         for (uint32 step = 0; step < 60 && !traveler.GetQuestObjectiveData(CookingQuest, Cordana); ++step)
         {
             cordana->Update(100);
@@ -264,11 +283,17 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
             "The genuine Felblind hit did not acknowledge the confrontation exactly once");
         Require(!witness.HasAura(Felblind) && !witness.GetQuestObjectiveData(CookingQuest, Cordana),
             "Native personal Felblind affected a group member's separate accepted attempt");
+        Require(!CanReceiveConfrontation(traveler, cordana), "The original Felblind receipt must close the confrontation credit path");
         cordana->Update(100);
         Require(cordana->HasAura(186459), "The acknowledged retreat did not start Cordana's native portal visual");
         Visit(traveler, dock, origin);
+        traveler.PrepareQuestMenu(khadgar->GetGUID());
+        Require(traveler.PlayerTalkClass->GetQuestMenu().HasItem(CookingQuest), "Khadgar's menu must show the finished tower quest");
         TurnInCouncil(traveler, *khadgar, CookingQuest);
-        Require(traveler.GetQuestRewardStatus(CookingQuest), "The original Khadgar dock receiver did not reward the finished quest");
+        auto const money = traveler.GetMoney();
+        TurnInCouncil(traveler, *khadgar, CookingQuest);
+        Require(traveler.GetQuestRewardStatus(CookingQuest) && traveler.GetMoney() == money,
+            "The original Khadgar dock receiver must reward the finished quest exactly once");
         std::cout << "PASS Cooking the Books original dock, native tower arrivals, gossip, five Tomes, Felblind and return for " << uint32(race) << '\n';
     }
 
