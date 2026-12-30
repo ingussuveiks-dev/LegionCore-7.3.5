@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CookingTheBooks.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 
 namespace CookingTheBooks
 {
@@ -16,12 +18,22 @@ constexpr uint32 FelBlades = 186984;
 constexpr uint32 EscapePoint = 1;
 constexpr uint32 HandOverBooks = 1;
 constexpr uint32 Lifetime = 5 * MINUTE * IN_MILLISECONDS;
+constexpr uint32 WrathionLifetime = 30000;
+constexpr uint32 WrathionFlyoverComplete = 1;
+constexpr float FlyoverViewDistance = 75.f;
 
 Position const EncounterPosition{3171.47f, 754.78f, 81.32f, 3.68f};
 Position const ExitPosition{3174.41f, 757.4f, 81.32f, 0.63f};
 std::array<Position, 5> const BookPositions{{
     {3167.85f, 754.93f, 81.32f}, {3169.36f, 751.32f, 81.32f}, {3173.35f, 751.43f, 81.32f},
     {3174.74f, 755.14f, 81.32f}, {3171.25f, 757.47f, 81.32f}
+}};
+
+// The exterior route uses the Zangarra mailbox (231824) and tower as landmarks.
+std::array<Position, 9> const WrathionRoute{{
+    {3183.59f, 772.04f, 88.f}, {3199.f, 764.f, 107.f}, {3191.f, 734.f, 114.f},
+    {3168.f, 723.f, 118.f}, {3144.f, 737.f, 119.f}, {3138.f, 759.f, 120.f},
+    {3160.f, 782.f, 120.f}, {3182.f, 796.f, 122.f}, {3226.f, 809.f, 128.f}
 }};
 
 bool Has(Player const& player, uint32 credit)
@@ -45,6 +57,80 @@ Player* Owner(Creature const& actor)
         !actor.CanTargetQuestObject(player) || actor.GetQuestObjectScope().lock() != attempt->ScriptObjects)
         return nullptr;
     return player;
+}
+
+bool CanWatchFlyover(Player& player)
+{
+    auto const* attempt = player.getQuestStatus(Quest);
+    return player.IsInWorld() && player.CanContact() && player.IsAlive() && !player.isInFlight() && !player.HasPendingTeleport() &&
+        player.GetMapId() == MapId && player.GetAreaId() == TowerArea && attempt && attempt->Status == QUEST_STATUS_INCOMPLETE &&
+        !attempt->SavedScriptData && !Has(player, DeliveryCredit);
+}
+
+class WrathionFlyoverAI final : public ScriptedAI
+{
+public:
+    explicit WrathionFlyoverAI(Creature* actor) : ScriptedAI(actor) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        auto* player = Owner(*me);
+        if (!player || player->GetMap() != me->GetMap() || !CanWatchFlyover(*player) ||
+            player->GetExactDist(&KhadgarTask::CordanaPoint) > FlyoverViewDistance)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        if (!me->movespline->Finalized())
+            return;
+
+        if (me->GetExactDist(&WrathionRoute.back()) < 2.f)
+        {
+            // This optional appearance is remembered for the live attempt. Quest 39003 does not serialize this field.
+            player->getQuestStatus(Quest)->SavedScriptData = WrathionFlyoverComplete;
+        }
+        else if (_relocationGrace > diff)
+        {
+            // The final spline tick can queue the cross-cell relocation until after AI updates.
+            _relocationGrace -= diff;
+            return;
+        }
+        me->DespawnOrUnsummon();
+    }
+
+private:
+    uint32 _relocationGrace = 500;
+};
+
+void StartWrathionFlyover(Player& player)
+{
+    if (!CanWatchFlyover(player))
+        return;
+    for (auto const& guid : *player.GetSummonList(Wrathion))
+        if (auto* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() && Owner(*actor) == &player)
+            return;
+
+    auto* actor = KhadgarTask::PublishTowerActor(player, Wrathion, KhadgarTask::CordanaPoint, 0, WrathionLifetime, Quest);
+    if (!actor)
+        return;
+    if (!actor->AIM_Initialize(new WrathionFlyoverAI(actor)))
+    {
+        actor->DespawnOrUnsummon();
+        return;
+    }
+    actor->setActive(true);
+    actor->SetCanFly(true);
+    actor->SetDisableGravity(true);
+    Movement::MoveSplineInit flight(*actor);
+    flight.PushPath(actor->GetPosition());
+    for (auto const& point : WrathionRoute)
+        flight.PushPath(point);
+    flight.SetFly();
+    flight.SetUncompressed();
+    flight.SetVelocity(13.f);
+    if (flight.Launch() <= 0)
+        actor->DespawnOrUnsummon();
 }
 
 Creature* FindCordana(Player& owner)
@@ -80,8 +166,12 @@ public:
 
     bool OnTrigger(Player* player, AreaTriggerEntry const* trigger, bool enter) override
     {
-        if (!enter || (trigger->ID != ArrivalTrigger && trigger->ID != TowerTrigger) || !OnAssignment(*player) ||
+        if (!enter || (trigger->ID != ArrivalTrigger && trigger->ID != TowerTrigger) ||
             !player->IsInAreaTriggerRadius(trigger))
+            return false;
+        if (trigger->ID == ArrivalTrigger)
+            StartWrathionFlyover(*player);
+        if (!OnAssignment(*player))
             return false;
         if (!Has(*player, TravelCredit))
             player->KilledMonsterCredit(TravelCredit);

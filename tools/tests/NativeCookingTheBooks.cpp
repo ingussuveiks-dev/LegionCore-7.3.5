@@ -5,6 +5,7 @@
 #include "CookingTheBooks.h"
 #include "AreaTriggerData.h"
 #include "MiscPackets.h"
+#include "MoveSpline.h"
 #include "ScriptsData.h"
 
 namespace CookingTheBooks { void AddSC_talador_cooking_the_books(); }
@@ -115,9 +116,64 @@ void EnterTrigger(LootPlayer& player, uint32 trigger)
 Creature* PersonalActor(LootPlayer& player, uint32 entry)
 {
     for (auto const& guid : *player.GetSummonList(entry))
-        if (auto* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && actor->CanTargetQuestObject(&player))
+        if (auto* actor = player.GetMap()->GetCreature(guid); actor && actor->IsAlive() && !actor->IsDespawn() && actor->CanTargetQuestObject(&player))
             return actor;
     return nullptr;
+}
+
+void CheckWrathionRoute(LootPlayer& owner, Map& tower, Map& dock, Position const& pier)
+{
+    auto* first = PersonalActor(owner, Wrathion);
+    Require(first && first->ToTempSummon() && first->IsFlying() && !first->movespline->Finalized() &&
+        first->ToTempSummon()->GetSummonType() == TEMPSUMMON_TIMED_DESPAWN && first->IsInPersonnalVisibilityList(owner.GetGUID()) &&
+        first->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE) && first->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE),
+        "The exterior trigger must publish the original private, noninteractive flying whelp");
+    auto const firstGuid = first->GetGUID();
+    EnterTrigger(owner, ArrivalTrigger);
+    Require(PersonalActor(owner, Wrathion) == first && !owner.getQuestStatus(CookingQuest)->SavedScriptData,
+        "A repeated arrival packet cannot restart a live spline or save a completed flyover");
+
+    Visit(owner, dock, pier);
+    first->AI()->UpdateAI(100);
+    Require(first->IsDespawn() && !owner.getQuestStatus(CookingQuest)->SavedScriptData,
+        "Leaving the tower must retire the interrupted flyover without consuming it");
+    tower.RemoveAllObjectsInRemoveList();
+    Visit(owner, tower, Entry);
+    EnterTrigger(owner, ArrivalTrigger);
+    auto* actor = PersonalActor(owner, Wrathion);
+    Require(actor && actor->GetGUID() != firstGuid, "Re-entering the authentic exterior trigger must start a fresh flyover");
+
+    Position previous = actor->GetPosition();
+    bool passedMailbox = false;
+    bool passedRear = false;
+    for (uint32 tick = 0; tick < 300 && !actor->IsDespawn(); ++tick)
+    {
+        actor->Update(100);
+        tower.MoveAllCreaturesInMoveList();
+        auto const point = actor->GetPosition();
+        if (!tower.isInLineOfSight(previous.GetPositionX(), previous.GetPositionY(), previous.GetPositionZ() + 0.6f,
+            point.GetPositionX(), point.GetPositionY(), point.GetPositionZ() + 0.6f,
+            actor->GetPhases(), VMAP::ModelIgnoreFlags::Nothing))
+        {
+            std::cerr << "Wrathion collision from " << previous.ToString() << " to " << point.ToString() << '\n';
+            Require(false, "The flying spline must clear the extracted tower and exterior geometry");
+        }
+        passedMailbox |= point.GetExactDist2d(3183.59f, 772.04f) < 3.f && point.GetPositionZ() > 84.f;
+        passedRear |= point.GetPositionY() < 739.f && point.GetPositionZ() > 90.f;
+        previous = point;
+    }
+    bool const finished = passedMailbox && passedRear && actor->IsDespawn() && actor->movespline->Finalized() &&
+        actor->GetPositionX() > 3225.f && actor->GetPositionZ() > 120.f && owner.getQuestStatus(CookingQuest)->SavedScriptData == 1;
+    if (!finished)
+        std::cerr << "Wrathion route: mailbox=" << passedMailbox << " rear=" << passedRear << " despawn=" << actor->IsDespawn()
+            << " finalized=" << actor->movespline->Finalized() << " position=" << actor->GetPosition().ToString()
+            << " receipt=" << owner.getQuestStatus(CookingQuest)->SavedScriptData << '\n';
+    Require(finished, "The flight must pass the mailbox, circle behind the tower and exit before recording it");
+    tower.RemoveAllObjectsInRemoveList();
+    EnterTrigger(owner, ArrivalTrigger);
+    Require(!PersonalActor(owner, Wrathion) && owner.GetQuestObjectiveData(CookingQuest, TravelCredit) == 1 &&
+        !owner.GetQuestObjectiveData(CookingQuest, DeliveryCredit) && !owner.GetQuestObjectiveData(CookingQuest, Cordana),
+        "A fully flown appearance cannot restart or change any other objective");
 }
 
 void HaveConversation(LootPlayer& player, Creature& cordana)
@@ -135,6 +191,8 @@ void HaveConversation(LootPlayer& player, Creature& cordana)
 void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
 {
     bool const fixed = std::getenv("LEGION_COOKING_THE_BOOKS_UPDATE") != nullptr;
+    auto const* flyoverMode = std::getenv("LEGION_COOKING_WRATHION");
+    bool const checkFlyover = flyoverMode && std::string_view(flyoverMode) == "restored";
     Map tower(DraenorMap, 348, 0, DIFFICULTY_NONE);
     Map dock(shipyard.DockMap, 348, 0, DIFFICULTY_NONE);
     Position const origin = race == RACE_ORC ? Position{5286.50f,5005.39f,5.0227f} : Position{2204.82f,419.55f,5.9669f};
@@ -161,14 +219,30 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
     if (!fixed)
         traveler.AddQuestAndCheckCompletion(sQuestDataStore->GetQuestTemplate(CookingQuest), nullptr);
     EnterTrigger(traveler, ArrivalTrigger);
-    Require(!traveler.GetQuestObjectiveData(CookingQuest, TravelCredit), "A remote trigger credited actual tower arrival");
+    Require(!traveler.GetQuestObjectiveData(CookingQuest, TravelCredit) && !PersonalActor(traveler, Wrathion),
+        "A remote trigger must not credit travel or publish Wrathion");
 
     Visit(traveler, tower, Entry);
     PrepareVisitor(traveler, race);
     traveler.SetLevel(100);
     auto const* trigger = sAreaTriggerStore.LookupEntry(ArrivalTrigger);
     Require(trigger && traveler.IsInAreaTriggerRadius(trigger) && traveler.GetAreaId() == TowerArea, "The authentic Zangarra trigger geometry did not load");
+    if (checkFlyover && race == RACE_ORC)
+    {
+        traveler.SetDisableGravity(true);
+        EnterTrigger(traveler, ArrivalTrigger);
+        Require(PersonalActor(traveler, Wrathion) && !traveler.GetQuestObjectiveData(CookingQuest, TravelCredit),
+            "A flying approach can see Wrathion without skipping the ground arrival requirement");
+        traveler.SetDisableGravity(false);
+    }
     EnterTrigger(traveler, ArrivalTrigger);
+    if (checkFlyover)
+        CheckWrathionRoute(traveler, tower, dock, origin);
+    else if (flyoverMode)
+    {
+        Require(!PersonalActor(traveler, Wrathion), "The earlier release must reproduce the missing flyover");
+        std::cout << "EXPECTED COUNTERFACTUAL missing Wrathion on exterior arrival for " << unsigned(race) << '\n';
+    }
     Visit(traveler, tower, InnerTower);
     EnterTrigger(traveler, TowerTrigger);
     auto* cordana = PersonalActor(traveler, Cordana);
@@ -195,7 +269,17 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
             "The old Cordana was still usable after abandonment");
         Visit(traveler, dock, origin);
         Accept(traveler, *khadgar, CookingQuest);
-        Visit(traveler, tower, InnerTower);
+        if (checkFlyover)
+        {
+            Visit(traveler, tower, Entry);
+            EnterTrigger(traveler, ArrivalTrigger);
+            Require(PersonalActor(traveler, Wrathion) && !traveler.getQuestStatus(CookingQuest)->SavedScriptData,
+                "Abandoning and reaccepting must permit a new appearance");
+        }
+        if (checkFlyover)
+            Move(traveler, InnerTower);
+        else
+            Visit(traveler, tower, InnerTower);
         EnterTrigger(traveler, TowerTrigger);
         cordana = PersonalActor(traveler, Cordana);
         Require(cordana && cordana->GetGUID() != firstActor && cordana->CanTargetQuestObject(&traveler),
@@ -205,6 +289,16 @@ void CheckCookingRoute(Shipyard const& shipyard, uint32 character, uint8 race)
         Require(!traveler.GetQuestObjectiveData(CookingQuest, Cordana), "A direct Felblind cast bypassed Cordana's real retreat");
         HaveConversation(traveler, *cordana);
         Require(traveler.GetQuestObjectiveData(CookingQuest, DeliveryCredit) == 1, "The real gossip selection did not give the books");
+        if (checkFlyover)
+        {
+            auto* actor = PersonalActor(traveler, Wrathion);
+            Require(actor, "The second attempt must have published Wrathion before delivery");
+            actor->AI()->UpdateAI(100);
+            Require(actor->IsDespawn() && !traveler.getQuestStatus(CookingQuest)->SavedScriptData,
+                "Handing over the books must retire an unfinished flyover independently of Cordana");
+            tower.RemoveAllObjectsInRemoveList();
+            std::cout << "PASS Wrathion exterior spline, private appearance, leave/retry and new acceptance for " << unsigned(race) << '\n';
+        }
 
         LootPlayer witness(KeepSession(tower, "Cooking the Books grouped witness"), tower, character + 2, InnerTower);
         PrepareVisitor(witness, race);
