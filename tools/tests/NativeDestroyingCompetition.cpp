@@ -32,7 +32,6 @@ void CheckDestroyer(bool horde, bool fixed)
     player.GetAchievementMgr()->CheckAllAchievementCriteria(&player);
     GiveVerifiedShipyard(player, site);
     player.SetRewardedQuest(workshop.Quest);
-    player.SetRewardedQuest(naval.Quest);
     auto& garrison = *player.GetGarrison();
     garrison.SetBuildingData(GarrisonConst::Globals::ShipyardBuildingType, BUILDING_DATA_FIRST_TRANSPORT, 1);
     garrison.AddFollower(HungryRiverbeast);
@@ -51,6 +50,21 @@ void CheckDestroyer(bool horde, bool fixed)
     Require(foreman && shipwright && table, "The verified foreman, workshop and fleet table must exist");
     PortToDock(player, dock, foremanPosition);
     player.Update(100);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(foreman->GetGUID());
+        Require(!player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu offered the destroyer quest before Naval Commander");
+        Accept(player, *foreman, tutorial.Quest);
+        Require(!player.IsActiveQuest(tutorial.Quest), "The destroyer quest must require the faction Naval Commander reward");
+    }
+    player.SetRewardedQuest(naval.Quest);
+    if (fixed)
+    {
+        player.PrepareQuestMenu(foreman->GetGUID());
+        Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest) &&
+            !player.PlayerTalkClass->GetQuestMenu().HasItem(horde ? AllianceDestroyerTutorial.Quest : HordeDestroyerTutorial.Quest),
+            "The foreman menu must offer only the matching destroyer quest after Naval Commander");
+    }
     Accept(player, *foreman, tutorial.Quest);
     if (!fixed)
     {
@@ -215,8 +229,14 @@ void CheckDestroyer(bool horde, bool fixed)
     Require(player.GetQuestStatus(tutorial.Quest) == QUEST_STATUS_COMPLETE && player.GetCurrency(1101) == 15 &&
         !garrison.GetFollower(destroyerId) && garrison.GetFollower(transportId),
         "Reacceptance must recover the real built ship and completed defeat without repeating combat or replacing the lost ship");
+    Require(player.GetQuestObjectiveData(tutorial.Quest, tutorial.BlueprintTree) == 1 &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.BuildTree) == 1 &&
+        player.GetQuestObjectiveData(tutorial.Quest, tutorial.MissionTree) == 1,
+        "The renewed quest must retain exactly one credit for each completed milestone");
     MoveVisitor(dock, player, foremanPosition);
     player.Update(100);
+    player.PrepareQuestMenu(foreman->GetGUID());
+    Require(player.PlayerTalkClass->GetQuestMenu().HasItem(tutorial.Quest), "The foreman menu omitted the finished destroyer quest");
     TurnInCouncil(player, *foreman, tutorial.Quest);
     TurnInCouncil(player, *foreman, tutorial.Quest);
     Require(player.GetQuestRewardStatus(tutorial.Quest) && player.GetCurrency(824) == 75,
