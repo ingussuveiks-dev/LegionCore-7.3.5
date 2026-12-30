@@ -221,7 +221,11 @@ void CheckShipyardReport(LootPlayer& traveler, Creature& commander, LootPlayer& 
         return;
     }
 
-    Require(commander.hasQuest(quest) && !commander.hasQuest(horde ? 39422 : 39423), "Only the original faction report must be offered");
+    uint32 const oppositeReport = horde ? 39422 : 39423;
+    traveler.PrepareQuestMenu(commander.GetGUID());
+    Require(commander.hasQuest(quest) && !commander.hasQuest(oppositeReport) &&
+        traveler.PlayerTalkClass->GetQuestMenu().HasItem(quest) && !traveler.PlayerTalkClass->GetQuestMenu().HasItem(oppositeReport),
+        "The native commander menu must offer the report for the player's faction");
     MoveVisitor(*visitor.GetMap(), visitor, commander.GetPosition());
     visitor.Update(100);
     Accept(visitor, commander, quest);
@@ -247,7 +251,19 @@ void CheckShipyardReport(LootPlayer& traveler, Creature& commander, LootPlayer& 
     Require(traveler.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "The commander must offer a fresh attempt");
 
     auto const& shipyard = horde ? HordeShipyard : AllianceShipyard;
+    auto const& oppositeShipyard = horde ? AllianceShipyard : HordeShipyard;
     GiveVerifiedShipyard(traveler, shipyard);
+    Require(!sMapMgr->CanPlayerEnter(oppositeShipyard.DockMap, &traveler, false),
+        "The rewarded assault quest must not admit the report carrier to the other faction's dock");
+
+    Map oppositeDock(oppositeShipyard.DockMap, 348, 0, DIFFICULTY_NONE);
+    Position const oppositePosition = horde ? Position{2184.72f, 379.35f, 5.9669f} : Position{5327.27f, 4962.58f, 3.3592f};
+    oppositeDock.LoadGrid(oppositePosition.GetPositionX(), oppositePosition.GetPositionY());
+    auto* oppositeForeman = oppositeDock.GetCreature(ObjectGuid::Create<HighGuid::Creature>(oppositeShipyard.DockMap,
+        horde ? 93822 : 94789, horde ? 25394109 : 25394111));
+    Require(oppositeForeman && oppositeForeman->hasInvolvedQuest(oppositeReport) && !oppositeForeman->hasInvolvedQuest(quest),
+        "The original foreman on the opposite dock must only receive its own faction's report");
+
     Map dock(shipyard.DockMap, 348, 0, DIFFICULTY_NONE);
     auto& maps = sMapMgr->*Access(DockReturnMapsTag{});
     auto& slotMap = maps.at(shipyard.DockMap);
@@ -266,13 +282,16 @@ void CheckShipyardReport(LootPlayer& traveler, Creature& commander, LootPlayer& 
     auto const returnPosition = traveler.GetPosition();
     PortToDock(traveler, dock, dockPosition);
     traveler.Update(100);
+    traveler.PrepareQuestMenu(foreman->GetGUID());
+    Require(traveler.PlayerTalkClass->GetQuestMenu().HasItem(quest) && !traveler.PlayerTalkClass->GetQuestMenu().HasItem(oppositeReport),
+        "The native dock foreman menu must recognize the active report for its own faction");
     TurnInCouncil(traveler, *foreman, quest);
     uint64 const money = traveler.GetMoney();
     TurnInCouncil(traveler, *foreman, quest);
     Require(traveler.GetQuestRewardStatus(quest) && !traveler.IsActiveQuest(quest) && traveler.GetMoney() == money,
         "The foreman must reward the report exactly once");
     PortToDock(traveler, source, returnPosition);
-    std::cout << "PASS Native Shipyard Report actual Assault Base reward, offer guards, retry, dock travel and one foreman reward " << quest << '\n';
+    std::cout << "PASS Shipyard Report commander and foreman menus, faction dock gate, retry and one reward " << quest << '\n';
 }
 
 void TraceAssault(AssaultRoute const& route, bool horde, bool baseline, bool reportProbe, bool reportFixed)
