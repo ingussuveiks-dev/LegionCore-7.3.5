@@ -538,6 +538,52 @@ private:
         player->RemoveAurasDueToSpell(SpiritRealm);
     }
 };
+
+struct TwilightPortal
+{
+    uint32 Entry;
+    uint64 Spawn;
+    uint32 Map;
+    uint32 Area;
+    Team Faction;
+    uint32 Spell;
+    uint32 RequiredReward;
+    bool AllowsComplete;
+};
+
+constexpr TwilightPortal TwilightPortals[] = {
+    {204876, 540900, 0, 5136, HORDE, 82450, 26798, true},
+    {207686, 107767, 1, 5429, HORDE, 82621, 26830, false},
+    {205248, 540901, 0, 5140, ALLIANCE, 85546, 27537, false},
+    {207694, 108361, 0, 5428, ALLIANCE, 85545, 27537, false}
+};
+
+class go_twilight_highlands_portal : public GameObjectScript
+{
+public:
+    go_twilight_highlands_portal() : GameObjectScript("go_twilight_highlands_portal") { }
+
+    bool OnGossipHello(Player* player, GameObject* portal) override
+    {
+        for (auto const& route : TwilightPortals)
+        {
+            if (portal->GetEntry() != route.Entry || portal->GetDBTableGUIDLow() != route.Spawn ||
+                portal->GetMapId() != route.Map || portal->GetAreaId() != route.Area)
+                continue;
+
+            if (player->IsAlive() && player->CanContact() && !player->IsSpectator() && !player->HasPendingTeleport() &&
+                player->GetTeam() == route.Faction && portal->isSpawned() && player->canSeeOrDetect(portal) &&
+                player->IsWithinDistInMap(portal, portal->GetInteractionDistance()) && player->IsWithinLOSInMap(portal) &&
+                (player->GetQuestRewardStatus(route.RequiredReward) ||
+                    (route.AllowsComplete && player->GetQuestStatus(route.RequiredReward) == QUEST_STATUS_COMPLETE &&
+                        player->FindQuestSlot(route.RequiredReward) < MAX_QUEST_LOG_SIZE)))
+                player->CastSpell(player, route.Spell, false);
+            return true;
+        }
+        return false;
+    }
+};
+
 }
 
 void AddSC_twilight_shores()
@@ -550,4 +596,5 @@ void AddSC_twilight_shores()
     RegisterSpellScript(spell_gullet_purifying_light);
     new twilight_shores_logout();
     new gullet_spirit_realm_cleanup();
+    new go_twilight_highlands_portal();
 }
