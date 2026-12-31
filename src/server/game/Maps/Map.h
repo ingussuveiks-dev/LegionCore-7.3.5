@@ -470,6 +470,7 @@ class TC_GAME_API Map
         DynamicObject* GetDynamicObject(ObjectGuid const& guid);
         EventObject* GetEventObject(ObjectGuid const& guid);
         Transport* GetTransport(ObjectGuid const& guid);
+        Transport* GetMovingTransportByEntry(uint32 entry) const;
         StaticTransport* GetStaticTransport(ObjectGuid const& guid);
 
         MapInstanced* ToMapInstanced();

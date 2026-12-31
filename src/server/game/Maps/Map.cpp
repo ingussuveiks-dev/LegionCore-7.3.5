@@ -6513,6 +6513,15 @@ Transport* Map::GetTransport(ObjectGuid const& guid)
     return go->ToStaticTransport();
 }
 
+Transport* Map::GetMovingTransportByEntry(uint32 entry) const
+{
+    for (Transport* transport : _transports)
+        if (transport->GetEntry() == entry && transport->IsInWorld())
+            return transport;
+
+    return nullptr;
+}
+
 StaticTransport* Map::GetStaticTransport(ObjectGuid const& guid)
 {
     return Trinity::Containers::MapGetValuePtr(m_StaticTransports, guid);

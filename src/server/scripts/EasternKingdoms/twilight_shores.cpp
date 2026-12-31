@@ -1,6 +1,7 @@
 #include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "GameObject.h"
+#include "GameObjectModel.h"
 #include "Item.h"
 #include "Map.h"
 #include "MoveSpline.h"
@@ -13,8 +14,10 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellMgr.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include "Transport.h"
 #include "Vehicle.h"
 
 namespace
@@ -1053,6 +1056,120 @@ class spell_krazz_cannon_boarding : public SpellScript
     }
 };
 
+constexpr uint32 Reprisal = 28590, Skyshredder = 207227, SkyshredderBlackout = 91959;
+constexpr uint32 CaptainKrazz = 48993;
+constexpr uint64 CaptainKrazzSpawn = 153270;
+constexpr uint32 OffTheWall = 28591, DeckPatch = 49378, ShorePatch = 49000;
+constexpr uint64 DeckPatchSpawn = 153905, ShorePatchSpawn = 153906;
+Position const SkyshredderArrival{-5.14235f, -5.11182f, -17.6076f, 4.71239f};
+
+bool CanBoardSkyshredder(Player& player, Creature const* captain)
+{
+    return player.IsInWorld() && player.IsAlive() && player.CanContact() && !player.IsSpectator() &&
+        player.GetMapId() == EasternKingdoms && player.GetTeam() == HORDE && !player.GetTransport() &&
+        !player.GetVehicle() && !player.isInFlight() && !player.HasPendingTeleport() &&
+        player.GetQuestStatus(Reprisal) == QUEST_STATUS_COMPLETE && player.FindQuestSlot(Reprisal) < MAX_QUEST_LOG_SIZE &&
+        captain && captain->GetEntry() == CaptainKrazz && captain->GetDBTableGUIDLow() == CaptainKrazzSpawn &&
+        captain->IsInWorld() && captain->IsAlive() && player.IsWithinDistInMap(captain, INTERACTION_DISTANCE) &&
+        player.IsWithinLOSInMap(captain);
+}
+
+class npc_krazz_skyshredder_dispatch : public CreatureScript
+{
+public:
+    npc_krazz_skyshredder_dispatch() : CreatureScript("npc_krazz_skyshredder_dispatch") { }
+
+    bool OnQuestAccept(Player* player, Creature* captain, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == Reprisal && CanBoardSkyshredder(*player, captain))
+        {
+            player->RemoveAurasDueToSpell(SkyshredderBlackout, captain->GetGUID());
+            captain->AddAura(SkyshredderBlackout, player);
+        }
+        return false;
+    }
+};
+
+class spell_skyshredder_blackout : public AuraScript
+{
+    PrepareAuraScript(spell_skyshredder_blackout);
+
+    void RememberAttempt(AuraEffect const*, AuraEffectHandleModes)
+    {
+        if (auto* player = GetTarget()->ToPlayer())
+            _attempt = player->GetQuestCancellationReceipt(Reprisal);
+    }
+
+    void Arrive(AuraEffect const*, AuraEffectHandleModes)
+    {
+        auto* player = GetTarget()->ToPlayer();
+        auto* caster = GetCaster();
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE || !player || !caster ||
+            !_attempt || _attempt != player->GetQuestCancellationReceipt(Reprisal) ||
+            !CanBoardSkyshredder(*player, caster->ToCreature()))
+            return;
+
+        auto* ship = player->GetMap()->GetMovingTransportByEntry(Skyshredder);
+        if (!ship || !ship->InSamePhase(player) || !ship->m_model)
+            return;
+
+        float x, y, z, orientation;
+        SkyshredderArrival.GetPosition(x, y, z, orientation);
+        ship->CalculatePassengerPosition(x, y, z, &orientation);
+        float floor = ship->m_model->getHeight(x, y, z + 1.0f, 3.0f, player->GetPhases(), true);
+        if (std::abs(floor - z) > 1.0f || !Trinity::IsValidMapCoord(x, y, floor, orientation))
+            return;
+
+        Position deck = SkyshredderArrival;
+        deck.m_positionZ += floor - z;
+        player->m_movementInfo.transport.Pos.Relocate(deck);
+        player->m_movementInfo.transport.VehicleSeatIndex = -1;
+        player->m_movementInfo.transport.MoveTime = ship->GetPathProgress();
+        ship->AddPassenger(player);
+        if (!player->TeleportTo(EasternKingdoms, x, y, floor, orientation,
+            TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_NOT_UNSUMMON_PET | TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_SPELL))
+            ship->RemovePassenger(player);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_skyshredder_blackout::RememberAttempt, EFFECT_0, SPELL_AURA_SCREEN_EFFECT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_skyshredder_blackout::Arrive, EFFECT_0, SPELL_AURA_SCREEN_EFFECT, AURA_EFFECT_HANDLE_REAL);
+    }
+
+    std::shared_ptr<QuestCancellationReceipt const> _attempt;
+};
+
+class npc_skyshredder_patch : public CreatureScript
+{
+public:
+    npc_skyshredder_patch() : CreatureScript("npc_skyshredder_patch") { }
+
+    bool OnQuestReward(Player* player, Creature* patch, Quest const* quest, uint32) override
+    {
+        auto* ship = patch->GetTransport();
+        if (quest->GetQuestId() != OffTheWall || !player->GetQuestRewardStatus(OffTheWall) || !player->IsAlive() ||
+            player->HasPendingTeleport() || player->GetTeam() != HORDE || player->GetMapId() != EasternKingdoms ||
+            patch->GetEntry() != DeckPatch || patch->GetDBTableGUIDLow() != DeckPatchSpawn ||
+            !ship || ship->GetEntry() != Skyshredder || player->GetTransport() != ship)
+            return false;
+
+        auto* map = player->GetMap();
+        auto const* placement = sObjectMgr->GetCreatureData(ShorePatchSpawn);
+        if (!placement || placement->id != ShorePatch || placement->mapid != EasternKingdoms)
+            return false;
+
+        map->LoadGrid(placement->posX, placement->posY);
+        auto* shore = map->GetCreature(ObjectGuid::Create<HighGuid::Creature>(EasternKingdoms, ShorePatch, ShorePatchSpawn));
+        if (shore && shore->IsAlive() && player->InSamePhase(shore))
+        {
+            Position arrival = shore->GetNearPosition(1.5f, 0.0f);
+            player->TeleportTo(EasternKingdoms, &arrival, TELE_TO_NOT_UNSUMMON_PET | TELE_TO_SPELL);
+        }
+        return false;
+    }
+};
+
 }
 
 void AddSC_krazz_cannon()
@@ -1060,6 +1177,17 @@ void AddSC_krazz_cannon()
     new vehicle_krazz_cannon();
     new krazz_cannon_cleanup();
     RegisterSpellScript(spell_krazz_cannon_boarding);
+}
+
+void AddSC_skyshredder_dispatch()
+{
+    new npc_krazz_skyshredder_dispatch();
+    RegisterAuraScript(spell_skyshredder_blackout);
+}
+
+void AddSC_skyshredder_shore()
+{
+    new npc_skyshredder_patch();
 }
 
 void AddSC_twilight_shores()
@@ -1079,4 +1207,6 @@ void AddSC_twilight_shores()
     RegisterSpellScript(spell_krazzworks_gyrocopter);
     new highbank_flight_logout();
     AddSC_krazz_cannon();
+    AddSC_skyshredder_dispatch();
+    AddSC_skyshredder_shore();
 }
