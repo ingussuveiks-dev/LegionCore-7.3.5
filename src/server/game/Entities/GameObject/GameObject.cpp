@@ -133,12 +133,27 @@ bool IsImperialLotus(GameObject const& object)
 bool IsTwilightSharedLootChest(GameObject const& object)
 {
     uint32 const entry = object.GetEntry();
-    if (entry != 204880 && entry != 206289 && entry != 206290 && entry != 206291)
-        return false;
+    uint32 lootId;
+    switch (entry)
+    {
+        case 204880:
+            lootId = 31293; // Verrall River Muck.
+            break;
+        case 206289:
+        case 206290:
+        case 206291:
+            lootId = 35330; // Wildhammer Food Stores.
+            break;
+        case 206674:
+        case 206675:
+            lootId = 35565; // Twilight Caravan Gatestone.
+            break;
+        default:
+            return false;
+    }
 
     return object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetDBTableGUIDLow() &&
-        object.GetMapId() == 0 && object.GetZoneId() == 4922 &&
-        object.GetGOInfo()->GetLootId() == (entry == 204880 ? 31293 : 35330);
+        object.GetMapId() == 0 && object.GetGOInfo()->GetLootId() == lootId && object.GetZoneId() == 4922;
 }
 
 bool IsHeartOfTheMagnaron(GameObject const& object)
@@ -161,7 +176,7 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
         return 39278;
-    if (uint32 const entry = object.GetEntry(); ((entry >= 205250 && entry <= 206839) || entry == 2404120) &&
+    if (uint32 const entry = object.GetEntry(); ((entry >= 205250 && entry <= 207259) || entry == 2404120) &&
         object.GetMapId() == 0 && object.GetDBTableGUIDLow() && object.GetZoneId() == 4922)
     {
         uint32 const loot = object.GetGOInfo()->GetLootId();
@@ -171,6 +186,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         {
             if (entry == 205250 && loot == 205250)
                 return 27177; // Water-Logged Crate.
+            if (entry == 205422 && loot == 205422)
+                return 27302; // Barrel of Pyreburn Oil.
             if (entry == 205823 && loot == 205823)
                 return 27586; // Unexploded Mortar Shell.
             if (entry == 206203 && loot == 35326)
@@ -187,6 +204,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
                 return 28149; // Windspeaker Pylon.
             if (entry == 206839 && loot == 206839)
                 return 28166; // The Light of Souls.
+            if (entry == 207259 && loot == 36086)
+                return 28593; // Induction Samophlange.
             if (entry == 2404120 && loot == 2404120)
                 return 28597; // Cannon Powder.
         }
