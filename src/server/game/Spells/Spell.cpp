@@ -645,6 +645,10 @@ void Spell::InitExplicitTargets(SpellCastTargets const& targets)
     m_targets = targets;
     m_originalTarget = targets.GetUnitTarget();
     m_originalTargetGUID = m_originalTarget ? m_originalTarget->GetGUID() : ObjectGuid::Empty;
+    // Attack Signal is a self-cast from the quest item. The tower focus is a
+    // separate condition and should not depend on the client's selected unit.
+    if (m_spellInfo->Id == 85720 && m_CastItem && m_CastItem->GetEntry() == 61511 && m_caster->IsPlayer())
+        m_targets.SetUnitTarget(m_caster);
     // The bale supplies the shelter's destination. It is not a unit affected by the spell.
     if (m_spellInfo->Id == StormwindImposterHay::Shelter && m_originalTarget &&
         m_originalTarget->GetEntry() == StormwindImposterHay::Bale)

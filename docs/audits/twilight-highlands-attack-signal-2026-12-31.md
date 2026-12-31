@@ -1,0 +1,7 @@
+# Signal the Attack and Four Heads
+
+The two commanders now have a functional route from the original item 61511 to quests 27588 and 27590, then through their native self-turn-ins to 27500 and 27501. Spell 85720 resolves the item user as its target whether the packet names that player or sends no unit. The original focus 205822 and the incomplete faction quest are required at cast time. The item must belong to the caster.
+
+Legion's 85720 supplies the personal firework 205829 and kill credit 46000. Its final force-cast refers to 85757, which is absent from the matching client catalog and this server. In that case the server activates the actual firework published by the preceding effect before allowing the native credit. A catalog that supplies 85757 can run that trigger. The known source item effect, visual object and objective are retained. The firework animation itself still needs a client check. [Attack Signal spell record](https://www.wowhead.com/cata/spell=85720/attack-signal)
+
+The native regression accepted the quests from both commanders, used the genuine item through the item-use handler with and without a selected unit, checked the original tower restriction, observed the placed firework and one credit, repeated the item-use packet and used the native self-turn-ins. It retained the corpse and pet loot, overlapping quest cleanup, downstream Citadel admissions and saved 27637/27639 turn-ins. The completed regression appended no errors, warnings or assertions and produced no changed crash reports.

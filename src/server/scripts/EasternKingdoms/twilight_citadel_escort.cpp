@@ -1,6 +1,8 @@
 #include "Creature.h"
 #include "CreatureTextMgr.h"
+#include "GameObject.h"
 #include "GossipData.h"
+#include "Item.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -9,6 +11,7 @@
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include <algorithm>
@@ -345,6 +348,56 @@ class spell_twilight_citadel_backhand : public SpellScript
 
     void Register() override { AfterHit += SpellHitFn(spell_twilight_citadel_backhand::DefeatSquadMember); }
 };
+
+class spell_twilight_attack_signal : public SpellScript
+{
+    PrepareSpellScript(spell_twilight_attack_signal);
+
+    SpellCastResult CheckSignal()
+    {
+        Item const* signal = GetCastItem();
+        return signal && signal->GetEntry() == 61511 && signal->GetOwnerGUID() == GetCaster()->GetGUID()
+            ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    void LightFirework(SpellEffIndex index)
+    {
+        // Effect 0 publishes the original personal firework. The force-cast
+        // target spell 85757 is absent from Legion's spell catalog.
+        auto* firework = GetCaster()->GetGameObject(GetSpellInfo()->Id);
+        if (!firework || firework->GetEntry() != 205829 || !firework->IsInWorld() ||
+            firework->GetOwnerGUID() != GetCaster()->GetGUID())
+        {
+            PreventHitDefaultEffect(index);
+            return;
+        }
+
+        if (!sSpellMgr->GetSpellInfo(85757))
+        {
+            if (firework->getLootState() == GO_NOT_READY)
+                firework->SetLootState(GO_READY);
+            firework->UseDoorOrButton(2, false, GetCaster());
+        }
+    }
+
+    void SkipMissingTrigger(SpellEffIndex index)
+    {
+        if (!sSpellMgr->GetSpellInfo(85757))
+            PreventHitDefaultEffect(index);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_twilight_attack_signal::CheckSignal);
+        OnEffectHitTarget += SpellEffectFn(spell_twilight_attack_signal::LightFirework, EFFECT_1, SPELL_EFFECT_KILL_CREDIT);
+        OnEffectHitTarget += SpellEffectFn(spell_twilight_attack_signal::SkipMissingTrigger, EFFECT_2, SPELL_EFFECT_FORCE_CAST);
+    }
+};
+}
+
+void AddSC_twilight_attack_signal()
+{
+    RegisterSpellScript(spell_twilight_attack_signal);
 }
 
 void AddSC_twilight_citadel_escort()
@@ -353,4 +406,5 @@ void AddSC_twilight_citadel_escort()
     RegisterCreatureAI(npc_twilight_citadel_escort_leader);
     RegisterCreatureAI(npc_twilight_citadel_chogall);
     RegisterSpellScript(spell_twilight_citadel_backhand);
+    AddSC_twilight_attack_signal();
 }
