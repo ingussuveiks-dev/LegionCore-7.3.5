@@ -65,7 +65,7 @@ void LoadMulgoreQuestTemplates(std::string const& quests, uint64 count, uint32 m
     } while (info->NextRow());
 }
 
-void LoadMulgoreActors()
+void LoadMulgoreActors(bool loadConditions = true)
 {
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadTrinityStrings();
@@ -78,7 +78,8 @@ void LoadMulgoreActors()
     sObjectMgr->LoadNPCText();
     sObjectMgr->LoadPlayerInfo();
     sObjectMgr->LoadPhaseDefinitions();
-    sConditionMgr->LoadConditions();
+    if (loadConditions)
+        sConditionMgr->LoadConditions();
     sQuestDataStore->LoadCreatureQuestRelations();
     sQuestDataStore->LoadCreatureInvolvedRelations();
     sSpellMgr->LoadSpellBonusess();
