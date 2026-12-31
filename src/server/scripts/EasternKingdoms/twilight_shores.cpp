@@ -983,6 +983,83 @@ public:
         }
     }
 };
+
+constexpr uint32 KitchenSink = 28589, KrazzCannon = 49680, KrazzCannonCredit = 49831;
+constexpr uint64 KrazzCannonNorth = 540919, KrazzCannonSouth = 540920;
+
+bool IsKrazzCannon(Creature const* cannon)
+{
+    return cannon && cannon->GetEntry() == KrazzCannon && cannon->GetMapId() == EasternKingdoms && cannon->GetAreaId() == 5137 &&
+        (cannon->GetDBTableGUIDLow() == KrazzCannonNorth || cannon->GetDBTableGUIDLow() == KrazzCannonSouth);
+}
+
+bool CanOperateKrazzCannon(Player& player)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetTeam() == HORDE && player.GetQuestStatus(KitchenSink) == QUEST_STATUS_INCOMPLETE &&
+        player.FindQuestSlot(KitchenSink) < MAX_QUEST_LOG_SIZE;
+}
+
+class vehicle_krazz_cannon : public VehicleScript
+{
+public:
+    vehicle_krazz_cannon() : VehicleScript("vehicle_krazz_cannon") { }
+
+    void OnAddPassenger(Vehicle* vehicle, Unit* occupant, int8 seat) override
+    {
+        auto* player = occupant ? occupant->ToPlayer() : nullptr;
+        if (seat == 0 && IsKrazzCannon(vehicle->GetBase()->ToCreature()) && player && CanOperateKrazzCannon(*player) &&
+            !player->GetQuestObjectiveData(KitchenSink, KrazzCannonCredit))
+            player->KilledMonsterCredit(KrazzCannonCredit);
+    }
+};
+
+class krazz_cannon_cleanup : public PlayerScript
+{
+public:
+    krazz_cannon_cleanup() : PlayerScript("krazz_cannon_cleanup") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (IsKrazzCannon(player->GetVehicleCreatureBase()) && !CanOperateKrazzCannon(*player) &&
+            player->GetQuestStatus(KitchenSink) != QUEST_STATUS_COMPLETE)
+            player->ExitVehicle();
+    }
+};
+
+class spell_krazz_cannon_boarding : public SpellScript
+{
+    PrepareSpellScript(spell_krazz_cannon_boarding);
+
+    SpellCastResult CheckBoarding()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        Unit* target = GetExplTargetUnit();
+        auto* cannon = target ? target->ToCreature() : nullptr;
+        if (!player || !CanOperateKrazzCannon(*player) || player->GetVehicle() || !IsKrazzCannon(cannon) ||
+            !cannon->IsAlive() || !cannon->GetVehicleKit() || !cannon->GetVehicleKit()->HasEmptySeat(0) ||
+            !player->canSeeOrDetect(cannon) || !player->IsWithinDistInMap(cannon, INTERACTION_DISTANCE) ||
+            !player->IsWithinLOSInMap(cannon))
+            return SPELL_FAILED_BAD_TARGETS;
+        return SPELL_CAST_OK;
+    }
+
+    void DeferBoardingCredit(SpellEffIndex index) { PreventHitDefaultEffect(index); }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_krazz_cannon_boarding::CheckBoarding);
+        OnEffectHitTarget += SpellEffectFn(spell_krazz_cannon_boarding::DeferBoardingCredit, EFFECT_2, SPELL_EFFECT_KILL_CREDIT);
+    }
+};
+
+}
+
+void AddSC_krazz_cannon()
+{
+    new vehicle_krazz_cannon();
+    new krazz_cannon_cleanup();
+    RegisterSpellScript(spell_krazz_cannon_boarding);
 }
 
 void AddSC_twilight_shores()
@@ -1001,4 +1078,5 @@ void AddSC_twilight_shores()
     RegisterCreatureAI(npc_krazzworks_gyrocopter);
     RegisterSpellScript(spell_krazzworks_gyrocopter);
     new highbank_flight_logout();
+    AddSC_krazz_cannon();
 }

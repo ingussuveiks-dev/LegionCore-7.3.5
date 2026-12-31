@@ -1,0 +1,7 @@
+# Everything But the Kitchen Sink 28589
+
+The original Krazz Cannon had a native spell-click and five Fire Stuff spells, but no usable spawn, vehicle or action-bar slots. Two original positions come from the historical Cataclysm records retained in the later TrinityCore archive. The repair uses native vehicle 844, the same-model Goblin Heavy Gun, for the controlled seat. Its action bar reuses the spells already recorded for Krazz Cannon. The native ammunition targets the original Wildhammer Stormtalon.
+
+The boarding spell retains its original vehicle effect. Its quest objective now advances after the native vehicle callback has confirmed the actual player in seat 0. Charmed creature AI changes during boarding, so the vehicle callback handles the acknowledgement. An occupied seat or click without the accepted quest awards no credit. The test reaccepted after abandonment, fired the original rounds at a respawning real Stormtalon, received all 15 native kill credits and rewarded at Captain Krazz.
+
+The baseline, repaired native regression and canonical startup completed without new or changed crashes, appended DBErrors, warnings or assertions. The updater marked the migration RELEASED with SHA-1 `400C68A0D756BD07DEFA874B2AF780236C844361`. The two reconstructed cannon installations, player aiming, ammo visuals and natural target movement across the original platforms remain client checks.
