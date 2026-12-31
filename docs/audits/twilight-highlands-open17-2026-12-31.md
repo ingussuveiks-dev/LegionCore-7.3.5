@@ -1,5 +1,7 @@
 # Twilight Highlands remaining 17 cases
 
+The [server follow-up](twilight-highlands-completion-2026-12-31.md) records the later repairs, deployment and remaining client checks.
+
 | Quest | Server result and remaining check |
 |---|---|
 | 27516 Wings Over Highbank | Native gossip, two gryphon seats, actual flight, retry, Thordun's arrival and Kurdran's handoff verified. Flight path reconstructed from local geometry and the published sequence. Client camera, dialogue and traversal remain to be checked. |
