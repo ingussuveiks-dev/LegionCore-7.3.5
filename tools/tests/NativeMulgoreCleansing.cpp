@@ -65,7 +65,7 @@ void LoadMulgoreQuestTemplates(std::string const& quests, uint64 count, uint32 m
     } while (info->NextRow());
 }
 
-void LoadMulgoreActors(bool loadConditions = true)
+void LoadMulgoreActors(bool loadConditions = true, uint32 mapId = 1)
 {
     sObjectMgr->LoadScriptNames();
     sObjectMgr->LoadTrinityStrings();
@@ -101,9 +101,9 @@ void LoadMulgoreActors(bool loadConditions = true)
     sObjectMgr->LoadCreatures();
     sObjectMgr->LoadGameobjects();
     auto& vmap = *static_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager());
-    vmap.InitializeThreadUnsafe({{1, {}}});
+    vmap.InitializeThreadUnsafe({{mapId, {}}});
     vmap.GetLiquidFlagsPtr = &DB2Manager::GetLiquidFlags;
-    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{1, {}}});
+    MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe({{mapId, {}}});
 }
 
 void LoadCleansing(char const* migration)
