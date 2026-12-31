@@ -23164,6 +23164,20 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         if (legacyStatus == QUEST_STATUS_INCOMPLETE || legacyStatus == QUEST_STATUS_COMPLETE)
             items.Keep(LivingIreThyme::Item);
     }
+    constexpr uint32 fourHeadsQuests[] = {27500, 27501, 27608, 27609};
+    if (std::find(std::begin(fourHeadsQuests), std::end(fourHeadsQuests), questId) != std::end(fourHeadsQuests))
+    {
+        bool const shared = std::any_of(std::begin(fourHeadsQuests), std::end(fourHeadsQuests), [this, questId](uint32 other)
+        {
+            QuestStatus const status = GetQuestStatus(other);
+            return other != questId && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE);
+        });
+        for (uint32 head : {61924u, 61925u, 61926u, 61927u})
+            if (shared)
+                items.Keep(head);
+            else
+                items.Add(head, 1);
+    }
     items.Apply(*this);
     return true;
 }
