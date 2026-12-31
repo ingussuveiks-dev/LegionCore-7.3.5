@@ -266,6 +266,7 @@ void AddSC_western_plaguelands();
 void AddSC_westfall();
 void AddSC_zone_vashjir();
 void AddSC_twilight_citadel_escort();
+void AddSC_twilight_mortar();
 void AddSC_twilight_shores();
 void AddSC_siege_tank_rescue();
 void AddSC_mo_better_shredder();
@@ -538,6 +539,7 @@ void AddEasternKingdomsScripts()
     AddSC_westfall();
     AddSC_zone_vashjir();
     AddSC_twilight_citadel_escort();
+    AddSC_twilight_mortar();
     AddSC_twilight_shores();
     AddSC_siege_tank_rescue();
     AddSC_mo_better_shredder();

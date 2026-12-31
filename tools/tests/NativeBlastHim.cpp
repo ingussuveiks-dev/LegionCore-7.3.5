@@ -2,13 +2,15 @@
 #include "NativeTwilightCollections.cpp"
 #include "SpellPackets.h"
 
+void AddSC_twilight_mortar();
+
 namespace
 {
 constexpr uint32 BlastHim = 27606, BloodInTheSurf = 27584, Shells = 27586;
 constexpr uint32 Conch = 61928, UseConchSpell = 85784, HethJatar = 46009, OriginalBoss = 250639;
 Position const Encounter{-3608.64f, -6238.02f, 1.17154f, 1.99376f};
 
-void LoadBlastHim(char const* migration)
+void LoadBlastHim(char const* migration, char const* mortarMigration)
 {
     std::string const quests = "(27584,27586,27606,38807,40579,40705,41105,42120,46089,48066,48067,48079,49756,50242)";
     auto shadow = [](std::string const& table, std::string const& filter)
@@ -29,15 +31,24 @@ void LoadBlastHim(char const* migration)
     shadow("phase_definitions", "zoneId=4922");
     shadow("creature_loot_template", "Entry=1554");
     shadow("event_scripts", "id=26466");
-    if (migration)
+    if (mortarMigration)
+    {
+        shadow("creature_template", "1=1");
+        shadow("spell_script_names", "spell_id=85774");
+    }
+    for (auto file : {migration, mortarMigration})
+    {
+        if (!file)
+            continue;
         for (uint8 pass = 0; pass < 2; ++pass)
         {
-            std::ifstream input(migration);
+            std::ifstream input(file);
             Require(bool(input), "The staged conch migration is missing");
             for (std::string statement; std::getline(input, statement, ';');)
                 if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
                     WorldDatabase.DirectExecute(statement.c_str());
         }
+    }
 
     auto const event = WorldDatabase.Query("SELECT COUNT(*) FROM event_scripts WHERE id=26466 AND command=10 AND datalong=46009");
     Require(event && event->Fetch()[0].GetUInt32() == (migration ? 1 : 0), "The shared native conch encounter must have one event");
@@ -49,6 +60,14 @@ void LoadBlastHim(char const* migration)
     sConditionMgr->LoadConditions();
     if (migration)
         sScriptDataStore->LoadEventScripts();
+    if (mortarMigration)
+    {
+        sScriptDataStore->LoadSpellScriptNames();
+        sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+        AddSC_twilight_mortar();
+        sScriptMgr->SwapScriptContext(true);
+        sScriptDataStore->ValidateSpellScripts();
+    }
 }
 
 void BlowConch(LootPlayer& player)
@@ -78,10 +97,45 @@ std::vector<Creature*> EncounterCreatures(GameObject& banner)
     return result;
 }
 
+void CheckMortar(Creature& boss, LootPlayer& player, LootPlayer& witness)
+{
+    player.DealDamage(&boss, 1, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    boss.AI()->AttackStart(&player);
+    boss.AI()->UpdateAI(4000);
+    auto* marker = boss.FindNearestCreature(46015, 50.0f, true);
+    Require(marker && marker->ToTempSummon() && marker->ToTempSummon()->GetSummonerGUID() == boss.GetGUID() &&
+        marker->GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == 85778, "Combat must publish the original mortar warning actor");
+    auto const initialHealth = boss.GetHealth();
+    auto const witnessHealth = witness.GetHealth();
+    Position outside = marker->GetPosition();
+    outside.m_positionX += 25.0f;
+    boss.NearTeleportTo(outside);
+    boss.GetMap()->MoveAllCreaturesInMoveList();
+    boss.AI()->UpdateAI(2500);
+    marker->Unit::Update(1500);
+    Require(boss.GetHealth() == initialHealth, "A boss outside the marked radius must avoid the real shell");
+    marker->Update(2000);
+
+    boss.NearTeleportTo(Encounter);
+    boss.GetMap()->MoveAllCreaturesInMoveList();
+    boss.AI()->UpdateAI(5500);
+    auto* next = boss.FindNearestCreature(46015, 50.0f, true);
+    Require(next && next != marker, "The next shell must have a fresh distinct warning");
+    boss.NearTeleportTo(next->GetPosition());
+    boss.GetMap()->MoveAllCreaturesInMoveList();
+    boss.AI()->UpdateAI(2500);
+    next->Unit::Update(1500);
+    Require(boss.GetHealth() < initialHealth && boss.IsAlive() && witness.GetHealth() == witnessHealth &&
+        !player.GetQuestObjectiveData(BlastHim, HethJatar) && !witness.GetQuestObjectiveData(BlastHim, HethJatar),
+        "The original barrage must only harm the lured boss and leave its kill objective in progress");
+    std::cout << "PASS original mortar warning, missed shell and damage to the lured boss inside the blast" << std::endl;
+}
+
 void CheckBlastHim()
 {
     char const* migration = std::getenv("LEGION_TWILIGHT_COLLECTION_MIGRATION");
-    LoadBlastHim(migration);
+    char const* mortarMigration = std::getenv("LEGION_TWILIGHT_MORTAR_MIGRATION");
+    LoadBlastHim(migration, mortarMigration);
     Map map(0, 320, 0, DIFFICULTY_NONE);
     auto& questgiver = *Spawn(map, 45983, 152904);
     auto& banner = CollectionSource(map, 103588);
@@ -131,6 +185,8 @@ void CheckBlastHim()
     Require(EncounterCreatures(banner).size() == 1, "A second eligible player must join the shared encounter without duplicating the boss");
 
     VisitMulgore(player, boss);
+    if (mortarMigration)
+        CheckMortar(boss, player, witness);
     LootPet pet(player, map);
     pet.SetOwnerGUID(ObjectGuid::Empty);
     player.SetMinion(&pet, true);
