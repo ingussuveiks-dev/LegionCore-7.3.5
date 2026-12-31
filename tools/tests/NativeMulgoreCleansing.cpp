@@ -42,13 +42,13 @@ struct Well
 constexpr Well Wells[] = {{Winterhoof, 5411, 4975, 2913, 32659, 32672}, {Thunderhorn, 5415, 4977, 2911, 32604, 32923},
     {Wildmane, 5416, 4978, 2909, 139488, 139489}};
 
-void LoadMulgoreQuestTemplates(std::string const& quests, uint64 count)
+void LoadMulgoreQuestTemplates(std::string const& quests, uint64 count, uint32 maxQuestId = 50000)
 {
     std::string sql =
 #include "NativeAshranReportingQuests.inc"
         ;
     sql.replace(sql.find(" WHERE ID IN"), std::string::npos, " WHERE ID IN" + quests);
-    LoadBarrensQuests(sql.c_str(), count, 50000);
+    LoadBarrensQuests(sql.c_str(), count, maxQuestId);
     auto info = WorldDatabase.Query(
         "SELECT ID,MaxLevel,AllowableClasses,SourceSpellID,PrevQuestID,NextQuestID,ExclusiveGroup,RewardMailTemplateID,RewardMailDelay,"
         "RequiredSkillID,RequiredSkillPoints,RequiredMinRepFaction,RequiredMaxRepFaction,RequiredMinRepValue,RequiredMaxRepValue,"

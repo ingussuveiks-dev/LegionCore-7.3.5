@@ -150,6 +150,26 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
         return 39278;
+    if (uint32 const entry = object.GetEntry(); entry >= 205538 && entry <= 206673 &&
+        object.GetMapId() == 0 && object.GetDBTableGUIDLow() && object.GetZoneId() == 4922)
+    {
+        uint32 const loot = object.GetGOInfo()->GetLootId();
+        if (object.GetGoType() == GAMEOBJECT_TYPE_GATHERING_NODE && entry == 205538 && loot == 205538)
+            return 27515; // Thorny Stankroot.
+        if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST)
+        {
+            if (entry == 205823 && loot == 205823)
+                return 27586; // Unexploded Mortar Shell.
+            if (entry == 206203 && loot == 35326)
+                return 27647; // Sacred Ale Tap.
+            if ((entry == 206199 || entry == 206292) && loot == 35331)
+                return 27649; // Wildhammer Ale Casks.
+            if ((entry == 206295 || entry == 206297 || entry == 206298 || entry == 206299) && loot == 35335)
+                return 27742; // Wildhammer kegs.
+            if ((entry == 206389 || entry == 206672 || entry == 206673) && loot == 35358)
+                return 27814; // Scavenged Dragonmaw gear.
+        }
+    }
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 530 && object.GetZoneId() == 3523 &&
         object.GetDBTableGUIDLow() && object.GetGOInfo()->GetLockId() == 1690)
     {
