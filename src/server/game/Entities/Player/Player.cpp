@@ -23145,6 +23145,19 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         if (questId == UniversalKey && std::any_of(OpenedDeliveries.begin(), OpenedDeliveries.end(), otherActive))
             items.Keep(OpenedBounty);
     }
+    constexpr uint32 wildhammerFoodQuests[] = {27750, 27753, 28862, 28873};
+    if (std::find(std::begin(wildhammerFoodQuests), std::end(wildhammerFoodQuests), questId) != std::end(wildhammerFoodQuests))
+    {
+        for (uint32 otherQuest : wildhammerFoodQuests)
+        {
+            QuestStatus const status = GetQuestStatus(otherQuest);
+            if (otherQuest != questId && (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE))
+            {
+                items.Keep(62324);
+                break;
+            }
+        }
+    }
     if (questId == LivingIreThyme::Quest)
     {
         auto const legacyStatus = GetQuestStatus(LivingIreThyme::LegacyQuest);

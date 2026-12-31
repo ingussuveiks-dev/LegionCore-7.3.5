@@ -130,6 +130,17 @@ bool IsImperialLotus(GameObject const& object)
         object.GetMapId() == 870 && object.GetZoneId() == 6134 && object.GetDBTableGUIDLow();
 }
 
+bool IsTwilightSharedLootChest(GameObject const& object)
+{
+    uint32 const entry = object.GetEntry();
+    if (entry != 204880 && entry != 206289 && entry != 206290 && entry != 206291)
+        return false;
+
+    return object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetDBTableGUIDLow() &&
+        object.GetMapId() == 0 && object.GetZoneId() == 4922 &&
+        object.GetGOInfo()->GetLootId() == (entry == 204880 ? 31293 : 35330);
+}
+
 bool IsHeartOfTheMagnaron(GameObject const& object)
 {
     return object.GetEntry() == 231775 && object.GetGoType() == GAMEOBJECT_TYPE_CHEST &&
@@ -150,7 +161,7 @@ uint32 GetRequiredLootQuest(GameObject const& object)
         return 38274;
     if (QuestLootChest::IsBlackMarketShipment(object))
         return 39278;
-    if (uint32 const entry = object.GetEntry(); entry >= 205538 && entry <= 206673 &&
+    if (uint32 const entry = object.GetEntry(); ((entry >= 205250 && entry <= 206839) || entry == 2404120) &&
         object.GetMapId() == 0 && object.GetDBTableGUIDLow() && object.GetZoneId() == 4922)
     {
         uint32 const loot = object.GetGOInfo()->GetLootId();
@@ -158,6 +169,8 @@ uint32 GetRequiredLootQuest(GameObject const& object)
             return 27515; // Thorny Stankroot.
         if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST)
         {
+            if (entry == 205250 && loot == 205250)
+                return 27177; // Water-Logged Crate.
             if (entry == 205823 && loot == 205823)
                 return 27586; // Unexploded Mortar Shell.
             if (entry == 206203 && loot == 35326)
@@ -168,6 +181,14 @@ uint32 GetRequiredLootQuest(GameObject const& object)
                 return 27742; // Wildhammer kegs.
             if ((entry == 206389 || entry == 206672 || entry == 206673) && loot == 35358)
                 return 27814; // Scavenged Dragonmaw gear.
+            if ((entry == 206408 && loot == 35469) || (entry == 206410 && loot == 35468) || (entry == 206411 && loot == 35467))
+                return 27805; // Small Comforts keepsakes.
+            if (entry == 206786 && loot == 206786)
+                return 28149; // Windspeaker Pylon.
+            if (entry == 206839 && loot == 206839)
+                return 28166; // The Light of Souls.
+            if (entry == 2404120 && loot == 2404120)
+                return 28597; // Cannon Powder.
         }
     }
     if (object.GetGoType() == GAMEOBJECT_TYPE_CHEST && object.GetMapId() == 530 && object.GetZoneId() == 3523 &&
@@ -291,7 +312,7 @@ uint32 GetRequiredLootQuest(GameObject const& object)
 
 bool IsQuestLootChest(GameObject const& object)
 {
-    return IsQuestGrainSack(object) || IsImperialLotus(object) || IsHeartOfTheMagnaron(object) ||
+    return IsQuestGrainSack(object) || IsImperialLotus(object) || IsTwilightSharedLootChest(object) || IsHeartOfTheMagnaron(object) ||
         ElementalPowerExtraction::IsChest(object) || GetRequiredLootQuest(object) != 0;
 }
 
@@ -2344,7 +2365,7 @@ bool QuestLootChest::IsUnavailable(GameObject const& object, Player* player)
         if (!player->GetQuestObjectiveData(quest, 81254))
             return true;
     }
-    if (!quest && !IsQuestGrainSack(object) && !IsImperialLotus(object))
+    if (!quest && !IsQuestGrainSack(object) && !IsImperialLotus(object) && !IsTwilightSharedLootChest(object))
         return false;
 
     if ((quest == 34461 || quest == 34587) && (!player || player->GetGUIDLow() != object.GetInstanceId() ||

@@ -203,4 +203,6 @@ void CheckTwilightCollections()
 }
 }
 
+#ifndef TWILIGHT_COLLECTIONS_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckTwilightCollections, false); }
+#endif
