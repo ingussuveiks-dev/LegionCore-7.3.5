@@ -428,6 +428,116 @@ class spell_highbank_plant_parting_package : public SpellScript
         OnEffectHit += SpellEffectFn(spell_highbank_plant_parting_package::Plant, EFFECT_0, SPELL_EFFECT_SUMMON);
     }
 };
+
+constexpr uint32 NightTerrors = 28170, TheGullet = 5139, SpiritRealm = 88981, SpiritPhase = 395;
+constexpr uint32 LightOfSouls = 67537, PurifyingLight = 88983, ShrineVisual = 99634;
+constexpr uint32 WailingDead = 47823, TormentedDead = 47824;
+
+bool IsInTheGullet(WorldObject const& object)
+{
+    return object.GetMapId() == EasternKingdoms && object.GetAreaId() == TheGullet;
+}
+
+bool IsInSpiritRealm(Player const& player)
+{
+    return player.IsAlive() && IsInTheGullet(player) && player.HasAura(SpiritRealm) &&
+        player.GetPhases().count(SpiritPhase) && player.GetQuestStatus(NightTerrors) == QUEST_STATUS_INCOMPLETE;
+}
+
+struct npc_gullet_spirit_shrine : ScriptedAI
+{
+    explicit npc_gullet_spirit_shrine(Creature* creature) : ScriptedAI(creature) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        Player* player = who ? who->ToPlayer() : nullptr;
+        uint32 const shrine = me->GetEntry();
+        if (!player || !IsInSpiritRealm(*player) || !player->CanContact() || player->IsSpectator() ||
+            player->HasPendingTeleport() || !IsInTheGullet(*me) || !me->GetPhases().count(SpiritPhase) ||
+            shrine < 47838 || shrine > 47840 || me->GetDBTableGUIDLow() != 260981 + (shrine - 47838) ||
+            !me->IsWithinDistInMap(player, 5.0f) || !me->IsWithinLOSInMap(player) ||
+            player->GetQuestObjectiveData(NightTerrors, shrine))
+            return;
+
+        me->CastSpell(me, ShrineVisual, true);
+        player->KilledMonsterCredit(shrine);
+        if (player->GetQuestStatus(NightTerrors) == QUEST_STATUS_COMPLETE)
+        {
+            player->RemoveAurasDueToSpell(SpiritRealm);
+            player->RemoveAurasDueToSpell(PurifyingLight);
+        }
+    }
+};
+
+class spell_gullet_purifying_light : public SpellScript
+{
+    PrepareSpellScript(spell_gullet_purifying_light);
+
+    SpellCastResult CheckLight()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Item const* item = GetCastItem();
+        return player && player->CanContact() && !player->IsSpectator() && IsInSpiritRealm(*player) &&
+            item && item->GetEntry() == LightOfSouls && item->GetOwnerGUID() == player->GetGUID()
+            ? SPELL_CAST_OK : SPELL_FAILED_BAD_TARGETS;
+    }
+
+    bool IsGulletSpirit(WorldObject const* object)
+    {
+        auto const* spirit = object ? object->ToCreature() : nullptr;
+        return spirit && spirit->IsAlive() && (spirit->GetEntry() == WailingDead || spirit->GetEntry() == TormentedDead) &&
+            spirit->GetDBTableGUIDLow() >= 540900 && spirit->GetDBTableGUIDLow() <= 540916 &&
+            IsInTheGullet(*spirit) && spirit->GetPhases().count(SpiritPhase) && GetCaster()->InSamePhase(spirit);
+    }
+
+    void SelectSpirits(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([this](WorldObject const* object) { return !IsGulletSpirit(object); });
+    }
+
+    void Purify(SpellEffIndex index)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        Unit* target = GetHitUnit();
+        if (!player || !IsInSpiritRealm(*player) || !IsGulletSpirit(target))
+            return;
+        PreventHitDefaultEffect(index);
+        player->Kill(target, false, GetSpellInfo());
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_gullet_purifying_light::CheckLight);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_gullet_purifying_light::SelectSpirits, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        OnEffectHitTarget += SpellEffectFn(spell_gullet_purifying_light::Purify, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+class gullet_spirit_realm_cleanup : public PlayerScript
+{
+public:
+    gullet_spirit_realm_cleanup() : PlayerScript("gullet_spirit_realm_cleanup") { }
+
+    void OnUpdate(Player* player, uint32 /*diff*/) override
+    {
+        if (player->HasAura(SpiritRealm) && (!player->IsAlive() || !IsInTheGullet(*player) ||
+            player->GetQuestStatus(NightTerrors) != QUEST_STATUS_INCOMPLETE))
+            Leave(player);
+    }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (player->HasAura(SpiritRealm))
+            Leave(player);
+    }
+
+private:
+    static void Leave(Player* player)
+    {
+        player->RemoveAurasDueToSpell(PurifyingLight);
+        player->RemoveAurasDueToSpell(SpiritRealm);
+    }
+};
 }
 
 void AddSC_twilight_shores()
@@ -436,5 +546,8 @@ void AddSC_twilight_shores()
     RegisterSpellScript(spell_twilight_shores_launch);
     RegisterCreatureAI(npc_highbank_parting_package);
     RegisterSpellScript(spell_highbank_plant_parting_package);
+    RegisterCreatureAI(npc_gullet_spirit_shrine);
+    RegisterSpellScript(spell_gullet_purifying_light);
     new twilight_shores_logout();
+    new gullet_spirit_realm_cleanup();
 }
