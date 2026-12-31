@@ -170,6 +170,40 @@ void Abandon(LootPlayer& player, uint32 quest)
     Require(!player.IsActiveQuest(quest), "The original Mulgore quest must be abandonable");
 }
 
+void KillQuestLootSource(LootPlayer& player, Creature& creature, Unit& killer)
+{
+    double const health = double(creature.GetHealth(&killer));
+    uint32 const damage = uint32(std::ceil(health * std::max(1.0f, creature.GetHealthMultiplierForTarget(&killer)))) + 1;
+    killer.DealDamage(&creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    Require(!creature.IsAlive(), "The original material source must be killed through native damage");
+    Advance(player, 200);
+}
+
+void TakeQuestCorpseLoot(LootPlayer& player, Creature& creature, uint32 itemId)
+{
+    WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
+    open.Unit = creature.GetGUID();
+    player.GetSession()->HandleLootUnit(open);
+    auto take = [&](Loot& loot)
+    {
+        WorldPackets::Loot::LootResponse response;
+        loot.BuildLootResponse(response, &player, ALL_PERMISSION);
+        for (auto const& item : response.Items)
+            if (item.Loot.ItemID == itemId)
+            {
+                WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
+                request.Loot.push_back({loot.GetGUID(), item.LootListID});
+                player.GetSession()->HandleAutostoreLootItemOpcode(request);
+            }
+    };
+    take(creature.loot);
+    if (auto* personal = player.GetPersonalLoot(creature.GetGUID()))
+        take(*personal);
+    WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
+    close.Unit = creature.GetGUID();
+    player.GetSession()->HandleLootRelease(close);
+}
+
 void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32 count, Unit* finisher = nullptr, uint32 attempts = 30)
 {
     auto const* placement = sObjectMgr->GetCreatureData(material.Spawn);
@@ -192,32 +226,8 @@ void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32
             creature->Respawn();
             creature->Update(2000);
         }
-        double const health = double(creature->GetHealth(&killer));
-        uint32 const damage = uint32(std::ceil(health * std::max(1.0f, creature->GetHealthMultiplierForTarget(&killer)))) + 1;
-        killer.DealDamage(creature, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-        Require(!creature->IsAlive(), "The original material source must be killed through native damage");
-        Advance(player, 200);
-        WorldPackets::Loot::LootUnit open{WorldPacket(CMSG_LOOT_UNIT)};
-        open.Unit = creature->GetGUID();
-        player.GetSession()->HandleLootUnit(open);
-        auto take = [&](Loot& loot)
-        {
-            WorldPackets::Loot::LootResponse response;
-            loot.BuildLootResponse(response, &player, ALL_PERMISSION);
-            for (auto const& item : response.Items)
-                if (item.Loot.ItemID == material.Item)
-                {
-                    WorldPackets::Loot::AutoStoreLootItem request{WorldPacket(CMSG_LOOT_ITEM)};
-                    request.Loot.push_back({loot.GetGUID(), item.LootListID});
-                    player.GetSession()->HandleAutostoreLootItemOpcode(request);
-                }
-        };
-        take(creature->loot);
-        if (auto* personal = player.GetPersonalLoot(creature->GetGUID()))
-            take(*personal);
-        WorldPackets::Loot::LootRelease close{WorldPacket(CMSG_LOOT_RELEASE)};
-        close.Unit = creature->GetGUID();
-        player.GetSession()->HandleLootRelease(close);
+        KillQuestLootSource(player, *creature, killer);
+        TakeQuestCorpseLoot(player, *creature, material.Item);
     }
     Require(player.GetItemCount(material.Item) == count, "The current quest must receive the actual material from native corpse loot");
 }
