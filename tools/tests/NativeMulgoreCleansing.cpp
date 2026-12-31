@@ -170,7 +170,7 @@ void Abandon(LootPlayer& player, uint32 quest)
     Require(!player.IsActiveQuest(quest), "The original Mulgore quest must be abandonable");
 }
 
-void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32 count, Unit* finisher = nullptr)
+void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32 count, Unit* finisher = nullptr, uint32 attempts = 30)
 {
     auto const* placement = sObjectMgr->GetCreatureData(material.Spawn);
     Require(placement && placement->id == material.CreatureEntry, "The original Mulgore loot placement is missing");
@@ -184,7 +184,7 @@ void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32
         finisher->SetPhaseMask(player.GetPhaseMask(), false);
         finisher->NearTeleportTo(player.GetPosition());
     }
-    for (uint32 trial = 0; trial < 30 && player.GetItemCount(material.Item) < count; ++trial)
+    for (uint32 trial = 0; trial < attempts && player.GetItemCount(material.Item) < count; ++trial)
     {
         if (!creature->IsAlive())
         {
