@@ -11,6 +11,8 @@
 #include "QuestObjectScope.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -584,6 +586,255 @@ public:
     }
 };
 
+constexpr uint32 WingsOverHighbank = 27516, Thordun = 45172, Kurdran = 45167, Lightning = 45768, FlyingThordun = 45770;
+constexpr uint32 SummonLightning = 85375, SummonThordun = 85378, WingsArrival = 85382, ThordunProperties = 2924;
+constexpr uint64 ShoreThordun = 154498, HighbankKurdran = 153766;
+constexpr int8 ThordunSeat = 0, GryphonRiderSeat = 1;
+constexpr uint32 WingsMenu = 45172, StartWingsFlight = GOSSIP_ACTION_INFO_DEF + 1;
+Position const ShoreFlightReturn{-4476.38f, -6005.69f, 28.2044f, 3.19207f};
+Position const HighbankCourtyard{-4902.93f, -6629.21f, 10.93f, 1.57f};
+
+bool HasActiveWings(Player& player)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == EasternKingdoms && player.GetTeam() == ALLIANCE &&
+        player.GetQuestStatus(WingsOverHighbank) == QUEST_STATUS_INCOMPLETE &&
+        player.FindQuestSlot(WingsOverHighbank) < MAX_QUEST_LOG_SIZE;
+}
+
+TempSummon* MakeWingsActor(Player& player, uint32 entry, uint32 propertiesId, uint32 spell)
+{
+    auto const* placement = sSpellMgr->GetSpellTargetPosition(spell);
+    auto const* properties = sSummonPropertiesStore.LookupEntry(propertiesId);
+    if (!placement || !properties || placement->target_mapId != player.GetMapId())
+        return nullptr;
+
+    Map* map = player.GetMap();
+    Position const site{placement->target_X, placement->target_Y, placement->target_Z, placement->target_Orientation};
+    auto actor = std::make_unique<TempSummon>(properties, &player, false);
+    if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player.GetPhaseMask(),
+            entry, 0, player.GetTeam(), site.GetPositionX(), site.GetPositionY(), site.GetPositionZ(), site.GetOrientation()))
+        return nullptr;
+    if (entry == Lightning && !actor->GetVehicleKit())
+        return nullptr;
+
+    actor->SetHomePosition(site);
+    actor->SetPhaseId(player.GetPhases(), false);
+    actor->AddPlayerInPersonnalVisibilityList(player.GetGUID());
+    player.BindQuestObject(WingsOverHighbank, actor.get());
+    if (!actor->HasQuestObjectScope())
+        return nullptr;
+    actor->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
+    actor->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+    actor->setFaction(player.getFaction());
+    actor->SetReactState(REACT_PASSIVE);
+    actor->setActive(true);
+    if (entry == Lightning)
+    {
+        actor->SetDisableGravity(true);
+        actor->SetCanFly(true);
+    }
+    actor->InitStats(190000);
+    actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    if (!map->AddToMap(static_cast<Creature*>(actor.get())))
+        return nullptr;
+    auto* summon = actor.release();
+    summon->InitSummon();
+    return summon;
+}
+
+struct npc_highbank_lightning : ScriptedAI
+{
+    explicit npc_highbank_lightning(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetGuide(TempSummon& thordun) { _guide = thordun.GetGUID(); }
+
+    void PassengerBoarded(Unit* occupant, int8 seat, bool apply) override
+    {
+        if (!apply && !_finished && !_landed && seat == GryphonRiderSeat)
+            if (auto* player = occupant->ToPlayer(); player && player == GetRider())
+                Finish(player);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == RiderLogout && !_finished)
+            Finish(GetRider());
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (_finished)
+            return;
+
+        Player* player = GetRider();
+        auto* guide = me->GetMap()->GetCreature(_guide);
+        if (_remaining <= diff || !player || !HasActiveWings(*player) || me->IsQuestObjectExpired() ||
+            !guide || !guide->IsAlive() || guide->IsDespawn() || guide->IsQuestObjectExpired())
+        {
+            Finish(player);
+            return;
+        }
+        _remaining -= diff;
+
+        if (_landed)
+        {
+            auto* kurdran = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(EasternKingdoms, Kurdran, HighbankKurdran));
+            if (!kurdran || !kurdran->IsAlive() || !guide->IsWithinDistInMap(kurdran, 7.0f) ||
+                !player->IsWithinDistInMap(guide, 22.0f) || !player->IsWithinLOSInMap(guide))
+                return;
+            guide->CastSpell(player, WingsArrival, true);
+            if (player->GetQuestStatus(WingsOverHighbank) == QUEST_STATUS_COMPLETE)
+                Finish(player);
+            return;
+        }
+
+        auto* vehicle = me->GetVehicleKit();
+        if (vehicle->GetPassenger(ThordunSeat) != guide || vehicle->GetPassenger(GryphonRiderSeat) != player)
+        {
+            if (_inFlight || _remaining < 183000)
+                Finish(player);
+            return;
+        }
+        if (!_inFlight)
+        {
+            Movement::PointsArray path{{me->GetPositionX(), me->GetPositionY(), me->GetPositionZ()},
+                {-4500.f, -6033.f, 54.f}, {-4595.f, -6120.f, 108.f}, {-4672.f, -6245.f, 130.f},
+                {-4745.f, -6375.f, 112.f}, {-4807.f, -6545.f, 76.f}, {-4855.f, -6668.f, 50.f},
+                {-4941.f, -6674.f, 47.f}, {-4931.f, -6642.f, 27.f},
+                {HighbankCourtyard.GetPositionX(), HighbankCourtyard.GetPositionY(), HighbankCourtyard.GetPositionZ()}};
+            Movement::MoveSplineInit flight(*me);
+            flight.MovebyPath(path);
+            flight.SetFly();
+            flight.SetVelocity(10.0f);
+            flight.SetFacing(HighbankCourtyard.GetOrientation());
+            flight.Launch();
+            _inFlight = true;
+            return;
+        }
+        if (!me->movespline->Finalized())
+            return;
+        if (me->GetExactDist(&HighbankCourtyard) > 2.0f)
+        {
+            Finish(player);
+            return;
+        }
+
+        auto* kurdran = me->GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(EasternKingdoms, Kurdran, HighbankKurdran));
+        if (!kurdran || !kurdran->IsAlive())
+        {
+            Finish(player);
+            return;
+        }
+        _landed = true;
+        player->ExitVehicle();
+        guide->ExitVehicle();
+        guide->GetMotionMaster()->MovePoint(1, kurdran->GetNearPosition(3.0f, 0.f));
+    }
+
+private:
+    Player* GetRider() const
+    {
+        auto* owner = me->ToTempSummon();
+        return owner ? ObjectAccessor::GetPlayer(*me, owner->GetSummonerGUID()) : nullptr;
+    }
+
+    void Finish(Player* player)
+    {
+        _finished = true;
+        if (player)
+        {
+            bool const seated = player->GetVehicleBase() == me;
+            if (seated)
+                player->ExitVehicle();
+            if (!_landed && _inFlight && player->IsAlive() && !player->HasPendingTeleport() &&
+                player->GetMap() == me->GetMap() && (seated || player->IsWithinDistInMap(me, 12.0f)))
+                player->NearTeleportTo(ShoreFlightReturn, false, true);
+        }
+        if (auto* guide = me->GetMap()->GetCreature(_guide))
+            guide->DespawnOrUnsummon();
+        me->DespawnOrUnsummon();
+    }
+
+    ObjectGuid _guide;
+    uint32 _remaining = 190000;
+    bool _inFlight = false;
+    bool _landed = false;
+    bool _finished = false;
+};
+
+class npc_highbank_shore_thordun : public CreatureScript
+{
+public:
+    npc_highbank_shore_thordun() : CreatureScript("npc_highbank_shore_thordun") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (!CanStart(*player, *creature))
+            return false;
+        player->PrepareQuestMenu(creature->GetGUID());
+        player->PlayerTalkClass->GetGossipMenu().SetMenuId(WingsMenu);
+        player->ADD_GOSSIP_ITEM(GossipOptionNpc::None, "I'm ready. Let's go!", GOSSIP_SENDER_MAIN, StartWingsFlight);
+        player->SEND_GOSSIP_MENU(68, creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        if (sender != GOSSIP_SENDER_MAIN || action != StartWingsFlight)
+            return false;
+        if (!CanStart(*player, *creature))
+            return true;
+
+        player->CLOSE_GOSSIP_MENU();
+        auto* gryphon = MakeWingsActor(*player, Lightning, FlightProperties, SummonLightning);
+        if (!gryphon)
+            return true;
+        auto* flight = dynamic_cast<npc_highbank_lightning*>(gryphon->AI());
+        auto* guide = flight ? MakeWingsActor(*player, FlyingThordun, ThordunProperties, SummonThordun) : nullptr;
+        if (!guide)
+        {
+            gryphon->DespawnOrUnsummon();
+            return true;
+        }
+        flight->SetGuide(*guide);
+        guide->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, ThordunSeat + 1, gryphon, true);
+        player->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, GryphonRiderSeat + 1, gryphon, true);
+        return true;
+    }
+
+private:
+    static bool CanStart(Player& player, Creature& creature)
+    {
+        if (creature.GetDBTableGUIDLow() != ShoreThordun || creature.GetEntry() != Thordun || !creature.IsAlive() ||
+            !HasActiveWings(player) || player.GetVehicle() || player.IsFlying() || player.isInFlight() ||
+            !player.canSeeOrDetect(&creature) || !player.IsWithinDistInMap(&creature, INTERACTION_DISTANCE) ||
+            !player.IsWithinLOSInMap(&creature))
+            return false;
+
+        for (auto const& guid : *player.GetSummonList(Lightning))
+            if (auto* gryphon = player.GetMap()->GetCreature(guid); gryphon && !gryphon->IsDespawn() && !gryphon->IsQuestObjectExpired())
+                return false;
+        return true;
+    }
+};
+
+class highbank_wings_logout : public PlayerScript
+{
+public:
+    highbank_wings_logout() : PlayerScript("highbank_wings_logout") { }
+
+    void OnBeforeLogout(Player* player) override
+    {
+        if (!player->IsInWorld())
+            return;
+        auto const guids = *player->GetSummonList(Lightning);
+        for (auto const& guid : guids)
+            if (auto* gryphon = player->GetMap()->GetCreature(guid); gryphon && gryphon->HasQuestObjectScope() && !gryphon->IsDespawn())
+                if (auto* flight = dynamic_cast<npc_highbank_lightning*>(gryphon->AI()))
+                    flight->DoAction(RiderLogout);
+    }
+};
 }
 
 void AddSC_twilight_shores()
@@ -597,4 +848,7 @@ void AddSC_twilight_shores()
     new twilight_shores_logout();
     new gullet_spirit_realm_cleanup();
     new go_twilight_highlands_portal();
+    RegisterCreatureAI(npc_highbank_lightning);
+    new npc_highbank_shore_thordun();
+    new highbank_wings_logout();
 }
