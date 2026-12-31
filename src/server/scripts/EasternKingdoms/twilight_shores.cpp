@@ -602,26 +602,25 @@ bool HasActiveWings(Player& player)
         player.FindQuestSlot(WingsOverHighbank) < MAX_QUEST_LOG_SIZE;
 }
 
-TempSummon* MakeWingsActor(Player& player, uint32 entry, uint32 propertiesId, uint32 spell)
+TempSummon* MakeQuestFlightActor(Player& player, uint32 quest, uint32 entry, uint32 propertiesId, uint32 spell,
+    Position const& site, bool flying, uint32 lifetime)
 {
-    auto const* placement = sSpellMgr->GetSpellTargetPosition(spell);
     auto const* properties = sSummonPropertiesStore.LookupEntry(propertiesId);
-    if (!placement || !properties || placement->target_mapId != player.GetMapId())
+    if (!properties)
         return nullptr;
 
     Map* map = player.GetMap();
-    Position const site{placement->target_X, placement->target_Y, placement->target_Z, placement->target_Orientation};
     auto actor = std::make_unique<TempSummon>(properties, &player, false);
     if (!actor->Create(sObjectMgr->GetGenerator<HighGuid::Creature>()->Generate(), map, player.GetPhaseMask(),
             entry, 0, player.GetTeam(), site.GetPositionX(), site.GetPositionY(), site.GetPositionZ(), site.GetOrientation()))
         return nullptr;
-    if (entry == Lightning && !actor->GetVehicleKit())
+    if (flying && !actor->GetVehicleKit())
         return nullptr;
 
     actor->SetHomePosition(site);
     actor->SetPhaseId(player.GetPhases(), false);
     actor->AddPlayerInPersonnalVisibilityList(player.GetGUID());
-    player.BindQuestObject(WingsOverHighbank, actor.get());
+    player.BindQuestObject(quest, actor.get());
     if (!actor->HasQuestObjectScope())
         return nullptr;
     actor->SetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL, spell);
@@ -629,18 +628,27 @@ TempSummon* MakeWingsActor(Player& player, uint32 entry, uint32 propertiesId, ui
     actor->setFaction(player.getFaction());
     actor->SetReactState(REACT_PASSIVE);
     actor->setActive(true);
-    if (entry == Lightning)
+    if (flying)
     {
         actor->SetDisableGravity(true);
         actor->SetCanFly(true);
     }
-    actor->InitStats(190000);
+    actor->InitStats(lifetime);
     actor->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
     if (!map->AddToMap(static_cast<Creature*>(actor.get())))
         return nullptr;
     auto* summon = actor.release();
     summon->InitSummon();
     return summon;
+}
+
+TempSummon* MakeWingsActor(Player& player, uint32 entry, uint32 properties, uint32 spell)
+{
+    auto const* placement = sSpellMgr->GetSpellTargetPosition(spell);
+    if (!placement || placement->target_mapId != player.GetMapId())
+        return nullptr;
+    Position const site{placement->target_X, placement->target_Y, placement->target_Z, placement->target_Orientation};
+    return MakeQuestFlightActor(player, WingsOverHighbank, entry, properties, spell, site, entry == Lightning, 190000);
 }
 
 struct npc_highbank_lightning : ScriptedAI
@@ -819,20 +827,160 @@ private:
     }
 };
 
-class highbank_wings_logout : public PlayerScript
+constexpr uint32 KrazzWorks = 28595, Samophlange = 64584, ParkedGyrocopter = 50268, Gyrocopter = 50267, SummonGyrocopter = 93323;
+constexpr uint64 HighbankTowerGyrocopter = 540918;
+Position const HighbankTower{-5006.19f, -6767.42f, 44.4698f, 0.15708f};
+Position const KrazzworksArrival{-2741.62f, -6531.87f, 200.749f, 0.54f};
+
+bool CanRideToKrazzworks(Player& player)
+{
+    return player.IsAlive() && player.CanContact() && !player.IsSpectator() && !player.HasPendingTeleport() &&
+        player.GetMapId() == EasternKingdoms && player.GetTeam() == HORDE && player.HasItemCount(Samophlange, 1, false) &&
+        player.GetQuestStatus(KrazzWorks) == QUEST_STATUS_COMPLETE && player.FindQuestSlot(KrazzWorks) < MAX_QUEST_LOG_SIZE;
+}
+
+struct npc_krazzworks_gyrocopter : ScriptedAI
+{
+    explicit npc_krazzworks_gyrocopter(Creature* creature) : ScriptedAI(creature) { }
+
+    void DoAction(int32 action) override
+    {
+        if (action == RiderLogout && !_finished)
+            Finish(Owner(), false);
+    }
+
+    void PassengerBoarded(Unit* occupant, int8 seat, bool apply) override
+    {
+        if (!apply && !_finished && seat == 0 && occupant == Owner())
+            Finish(occupant->ToPlayer(), false);
+    }
+
+    void UpdateLifecycle(uint32 diff) override
+    {
+        if (_finished)
+            return;
+        auto* player = Owner();
+        if (!_boarded)
+        {
+            if (!player || !CanRideToKrazzworks(*player) || _boardingTime <= diff)
+            {
+                Finish(player, false);
+                return;
+            }
+            _boardingTime -= diff;
+            if (me->GetVehicleKit()->GetPassenger(0) != player)
+                return;
+
+            Movement::PointsArray path{{me->GetPositionX(), me->GetPositionY(), me->GetPositionZ()},
+                {-4960.f, -6755.f, 97.f}, {-4320.f, -6740.f, 159.f}, {-3560.f, -6665.f, 251.f},
+                {-2910.f, -6560.f, 298.f}, {-2785.f, -6571.f, 260.f},
+                {KrazzworksArrival.GetPositionX(), KrazzworksArrival.GetPositionY(), KrazzworksArrival.GetPositionZ()}};
+            Movement::MoveSplineInit flight(*me);
+            flight.MovebyPath(path);
+            flight.SetFly();
+            flight.SetVelocity(33.25f);
+            flight.SetFacing(KrazzworksArrival.GetOrientation());
+            flight.Launch();
+            _boarded = true;
+            return;
+        }
+        if (!player || !CanRideToKrazzworks(*player) || me->GetVehicleKit()->GetPassenger(0) != player ||
+            me->IsQuestObjectExpired() || _flightTime <= diff)
+        {
+            Finish(player, false);
+            return;
+        }
+        _flightTime -= diff;
+        if (me->movespline->Finalized())
+            Finish(player, me->GetExactDist(&KrazzworksArrival) < 2.0f);
+    }
+
+private:
+    Player* Owner() const
+    {
+        auto* summon = me->ToTempSummon();
+        return summon ? ObjectAccessor::GetPlayer(*me, summon->GetSummonerGUID()) : nullptr;
+    }
+
+    void Finish(Player* player, bool arrived)
+    {
+        _finished = true;
+        if (player)
+        {
+            bool const seated = player->GetVehicleBase() == me;
+            if (seated)
+                player->ExitVehicle();
+            if (!arrived && _boarded && player->IsAlive() && !player->HasPendingTeleport() &&
+                player->GetMap() == me->GetMap() && (seated || player->IsWithinDistInMap(me, 12.0f)))
+                player->NearTeleportTo(HighbankTower, false, true);
+        }
+        me->DespawnOrUnsummon();
+    }
+
+    uint32 _boardingTime = 5000;
+    uint32 _flightTime = 100000;
+    bool _boarded = false;
+    bool _finished = false;
+};
+
+class spell_krazzworks_gyrocopter : public SpellScript
+{
+    PrepareSpellScript(spell_krazzworks_gyrocopter);
+
+    Creature* FindTaxi(Player& player) const
+    {
+        return player.GetMap()->GetCreature(ObjectGuid::Create<HighGuid::Creature>(EasternKingdoms, ParkedGyrocopter, HighbankTowerGyrocopter));
+    }
+
+    SpellCastResult CheckTaxi()
+    {
+        auto* player = GetCaster()->ToPlayer();
+        if (!player || !CanRideToKrazzworks(*player) || player->GetVehicle() || player->IsFlying() || player->isInFlight())
+            return SPELL_FAILED_BAD_TARGETS;
+        auto* parked = FindTaxi(*player);
+        if (!parked || !parked->IsAlive() || !player->canSeeOrDetect(parked) ||
+            !player->IsWithinDistInMap(parked, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(parked))
+            return SPELL_FAILED_BAD_TARGETS;
+        for (auto const& guid : *player->GetSummonList(Gyrocopter))
+            if (auto* ride = player->GetMap()->GetCreature(guid); ride && !ride->IsDespawn() && !ride->IsQuestObjectExpired())
+                return SPELL_FAILED_NOT_READY;
+        return SPELL_CAST_OK;
+    }
+
+    void Board(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        if (CheckTaxi() != SPELL_CAST_OK)
+            return;
+        auto& player = *GetCaster()->ToPlayer();
+        if (auto* ride = MakeQuestFlightActor(player, KrazzWorks, Gyrocopter, FlightProperties, SummonGyrocopter,
+                FindTaxi(player)->GetPosition(), true, 110000))
+            player.CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, 1, ride, true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_krazzworks_gyrocopter::CheckTaxi);
+        OnEffectHit += SpellEffectFn(spell_krazzworks_gyrocopter::Board, EFFECT_0, SPELL_EFFECT_SUMMON);
+    }
+};
+
+class highbank_flight_logout : public PlayerScript
 {
 public:
-    highbank_wings_logout() : PlayerScript("highbank_wings_logout") { }
+    highbank_flight_logout() : PlayerScript("highbank_flight_logout") { }
 
     void OnBeforeLogout(Player* player) override
     {
         if (!player->IsInWorld())
             return;
-        auto const guids = *player->GetSummonList(Lightning);
-        for (auto const& guid : guids)
-            if (auto* gryphon = player->GetMap()->GetCreature(guid); gryphon && gryphon->HasQuestObjectScope() && !gryphon->IsDespawn())
-                if (auto* flight = dynamic_cast<npc_highbank_lightning*>(gryphon->AI()))
-                    flight->DoAction(RiderLogout);
+        for (uint32 entry : {Lightning, Gyrocopter})
+        {
+            auto const guids = *player->GetSummonList(entry);
+            for (auto const& guid : guids)
+                if (auto* ride = player->GetMap()->GetCreature(guid); ride && ride->HasQuestObjectScope() && !ride->IsDespawn() && ride->IsAIEnabled)
+                    ride->AI()->DoAction(RiderLogout);
+        }
     }
 };
 }
@@ -850,5 +998,7 @@ void AddSC_twilight_shores()
     new go_twilight_highlands_portal();
     RegisterCreatureAI(npc_highbank_lightning);
     new npc_highbank_shore_thordun();
-    new highbank_wings_logout();
+    RegisterCreatureAI(npc_krazzworks_gyrocopter);
+    RegisterSpellScript(spell_krazzworks_gyrocopter);
+    new highbank_flight_logout();
 }

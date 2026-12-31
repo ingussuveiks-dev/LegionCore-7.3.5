@@ -1,0 +1,7 @@
+# Krazz Works! 28595 extraction
+
+The repair restores Newt and the clickable gyrocopter on the Highbank tower from the 7.3.5 TDB. The original click uses spell 93323 to summon 50267 with native properties 161. Its original vehicle assignment is absent. The repair uses native seat 6626 from the matching-model Military Gyrocopter. The route follows the published straight flight description over the shore and lands next to Captain Krazz. The exact route controls and landing point were reconstructed from the local terrain and placements. [Krazz Works! quest and flight notes](https://www.wowhead.com/cata/quest%3D28595/krazz-works)
+
+The server accepts the actual click at the restored tower while the original quest and delivery item are in the log. It boards the owner into a private taxi, preserves the native three-second cast cooldown and leaves the delivery for Captain Krazz. A cancelled attempt releases its aircraft and rider. The native regression tested the inactive and ground clicks, the actual vehicle seat, bystander exclusion, abandonment, retry after clearing the fixture's real-time cooldown, movement to the platform, and the independent reward.
+
+The final native and canonical startup diagnostics passed without changed crashes, appended DBErrors, warnings or assertions. The updater marked the migration RELEASED with SHA-1 `1A6E8DD059BFD26A43694B3FAB4D699C457299BA`. Client flight presentation and camera control remain to be checked in game.
