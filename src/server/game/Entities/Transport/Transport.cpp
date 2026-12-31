@@ -234,7 +234,7 @@ void Transport::Update(uint32 diff)
         _positionChangeTimer.Reset(positionUpdateDelay);
         if (IsMoving())
         {
-            float t = !justStopped ? CalculateSegmentPos(float(timer) * 0.001f) : 1.0f;
+            float t = !justStopped ? CalculateSegmentPos(*_currentFrame, float(timer) * 0.001f) : 1.0f;
             G3D::Vector3 pos, dir;
             _currentFrame->Spline->evaluate_percent(_currentFrame->Index, t, pos);
             _currentFrame->Spline->evaluate_derivative(_currentFrame->Index, t, dir);
@@ -587,9 +587,40 @@ void Transport::MoveToNextWaypoint()
         _nextFrame = GetKeyFrames().begin();
 }
 
-float Transport::CalculateSegmentPos(float now)
+bool Transport::GetPositionAtPathTime(uint32 pathTime, Position& position) const
 {
-    KeyFrame const& frame = *_currentFrame;
+    if (!GetTransportPeriod() || GetKeyFrames().empty())
+        return false;
+
+    uint32 const time = pathTime % GetTransportPeriod();
+    auto next = std::upper_bound(GetKeyFrames().begin(), GetKeyFrames().end(), time,
+        [](uint32 tick, KeyFrame const& frame) { return tick < frame.ArriveTime; });
+    if (next == GetKeyFrames().begin())
+        return false;
+
+    KeyFrame const& frame = *std::prev(next);
+    if (frame.IsTeleportFrame() || frame.Node->ContinentID != GetMapId())
+        return false;
+
+    if (time < frame.DepartureTime)
+    {
+        position.Relocate(frame.Node->Loc.X, frame.Node->Loc.Y, frame.Node->Loc.Z, frame.InitialOrientation);
+        return true;
+    }
+
+    if (!frame.Spline || frame.NextDistFromPrev <= 0.0f || time >= frame.NextArriveTime)
+        return false;
+
+    float const fraction = CalculateSegmentPos(frame, float(time) / IN_MILLISECONDS);
+    G3D::Vector3 point, direction;
+    frame.Spline->evaluate_percent(frame.Index, std::clamp(fraction, 0.0f, 1.0f), point);
+    frame.Spline->evaluate_derivative(frame.Index, std::clamp(fraction, 0.0f, 1.0f), direction);
+    position.Relocate(point.x, point.y, point.z, std::atan2(direction.y, direction.x) + float(M_PI));
+    return position.IsPositionValid();
+}
+
+float Transport::CalculateSegmentPos(KeyFrame const& frame, float now) const
+{
     const float speed = float(m_goInfo->moTransport.moveSpeed);
     const float accel = float(m_goInfo->moTransport.accelRate);
     float timeSinceStop = frame.TimeFrom + (now - (1.0f/IN_MILLISECONDS) * frame.DepartureTime);

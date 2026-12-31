@@ -84,6 +84,7 @@ class TC_GAME_API Transport : public GameObject, public TransportBase
         uint32 GetTimer() const { return GetGOValue()->Transport.PathProgress; }
 
         KeyFrameVec const& GetKeyFrames() const { return _transportInfo->keyFrames; }
+        bool GetPositionAtPathTime(uint32 pathTime, Position& position) const;
 
         void UpdatePosition(float x, float y, float z, float o);
 
@@ -111,7 +112,7 @@ class TC_GAME_API Transport : public GameObject, public TransportBase
 
     private:
         void MoveToNextWaypoint();
-        float CalculateSegmentPos(float perc);
+        float CalculateSegmentPos(KeyFrame const& frame, float now) const;
         bool TeleportTransport(uint32 newMapid, float x, float y, float z, float o);
         void DoEventIfAny(KeyFrame const& node, bool departure);
 

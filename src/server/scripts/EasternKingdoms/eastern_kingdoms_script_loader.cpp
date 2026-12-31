@@ -265,6 +265,7 @@ void AddSC_undercity();
 void AddSC_western_plaguelands();
 void AddSC_westfall();
 void AddSC_zone_vashjir();
+void AddSC_twilight_aiming_high();
 void AddSC_twilight_citadel_escort();
 void AddSC_twilight_mortar();
 void AddSC_twilight_shores();
@@ -538,6 +539,7 @@ void AddEasternKingdomsScripts()
     AddSC_western_plaguelands();
     AddSC_westfall();
     AddSC_zone_vashjir();
+    AddSC_twilight_aiming_high();
     AddSC_twilight_citadel_escort();
     AddSC_twilight_mortar();
     AddSC_twilight_shores();

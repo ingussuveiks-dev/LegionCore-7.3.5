@@ -1,0 +1,7 @@
+# Aiming High
+
+Fargo's real quest acceptance waits for an intercept with the Skyshredder and moves the player to the original Flintlocke cannon. The cannon also provides a retry. The launch uses the transport's own path timing. The server requires the actual jump spline to finish near the ship, a real deck collision surface and the movement acknowledgment before giving launch credit 49180.
+
+The restored focus 207296 uses the walkable lower deck above an existing bomb-bunny placement. The original item 64660 and spell 91787 require the focus on the same transport, its native range and line of sight, and an active quest with launch credit. The personal charge 49212 attaches to the moving deck, uses the native 20-second spell duration and detonates through the Skyshredder's explosion spells. The quest keeps the original charge credit and Fargo turn-in. The launch choreography and focus placement were reconstructed using the local Legion data and deck geometry. [Aiming High quest sequence](https://warcraft.wiki.gg/wiki/Aiming_High)
+
+The native regression began at Fargo, acknowledged the original cannon preparation and moving-deck arrival, used the genuine explosives and observed a single armed charge on the ship. It advanced both the ship and the world for the fuse and exercised detonation after controlled disembarkation, then rewarded the quest and checked eligibility for 28599. It reported no changed crashes or appended errors, warnings or assertions. In-client aiming, presentation and blast-assisted escape remain separate checks.

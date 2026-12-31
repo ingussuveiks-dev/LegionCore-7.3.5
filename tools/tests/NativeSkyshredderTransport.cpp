@@ -8,6 +8,7 @@
 
 void AddSC_skyshredder_dispatch();
 void AddSC_skyshredder_shore();
+void AddSC_twilight_aiming_high();
 
 namespace
 {
@@ -16,9 +17,9 @@ constexpr uint32 AllianceCannon = 207277, CannonSpawn = 540902, ShipSpawn = 26;
 constexpr uint64 FirstTurret = 11800235;
 
 void LoadSkyshredder(char const* migration, char const* dispatchMigration, char const* ammunitionMigration,
-    char const* shoreMigration, char const* assaultMigration)
+    char const* shoreMigration, char const* aimingMigration, char const* assaultMigration)
 {
-    std::string const quests = "(28589,28590,28591,28592,28593,28594,38807,40579,40705,41105,42120,46089,48066,48067,48079,49756,50242)";
+    std::string const quests = "(28589,28590,28591,28592,28593,28594,28597,28598,28599,38807,40579,40705,41105,42120,46089,48066,48067,48079,49756,50242)";
     auto shadow = [](std::string const& table, std::string const& filter)
     {
         WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " SELECT * FROM legion_world." + table + " WHERE " + filter).c_str());
@@ -29,9 +30,9 @@ void LoadSkyshredder(char const* migration, char const* dispatchMigration, char 
     shadow("quest_template_addon", "ID IN" + quests);
     shadow("creature_queststarter", "quest IN" + quests);
     shadow("creature_questender", "quest IN" + quests);
-    shadow("creature", "map=765 OR guid IN(153270,153905,153906,152340,153456,152794,260979)");
+    shadow("creature", "map=765 OR guid IN(153270,153905,153906,152340,153456,152794,153389,260979)");
     shadow("gameobject", "map=765 OR id=207277");
-    shadow("gameobject_template", "entry IN(207227,207263,207277)");
+    shadow("gameobject_template", "entry IN(207227,207263,207277,207296)");
     shadow("npc_spellclick_spells", "npc_entry=49135");
     shadow("conditions", "(SourceTypeOrReferenceId=23 AND SourceGroup=4922) OR "
         "(SourceTypeOrReferenceId=18 AND SourceGroup=49135 AND SourceEntry=57346) OR "
@@ -39,11 +40,11 @@ void LoadSkyshredder(char const* migration, char const* dispatchMigration, char 
     shadow("phase_definitions", "zoneId=4922");
     shadow("creature_loot_template", "Entry IN(1554,49025,49124)");
     shadow("transports", "entry=207227 OR guid=26");
-    if (dispatchMigration || ammunitionMigration || shoreMigration)
+    if (dispatchMigration || ammunitionMigration || aimingMigration || shoreMigration)
         shadow("creature_template", "1=1");
-    if (dispatchMigration || shoreMigration)
-        shadow("spell_script_names", "spell_id=91959");
-    for (auto file : {migration, dispatchMigration, ammunitionMigration, shoreMigration, assaultMigration})
+    if (dispatchMigration || aimingMigration || shoreMigration)
+        shadow("spell_script_names", "spell_id IN(91959,91787)");
+    for (auto file : {migration, dispatchMigration, ammunitionMigration, shoreMigration, aimingMigration, assaultMigration})
     {
         if (!file)
             continue;
@@ -62,7 +63,7 @@ void LoadSkyshredder(char const* migration, char const* dispatchMigration, char 
     WorldDatabase.DirectExecute("UPDATE creature SET zoneId=4922, areaId=5140 WHERE map=765");
     WorldDatabase.DirectExecute("UPDATE gameobject SET zoneId=4922, areaId=5140 WHERE map=765");
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
-    LoadMulgoreQuestTemplates(quests, 17, 50242);
+    LoadMulgoreQuestTemplates(quests, 20, 50242);
     std::unordered_map<uint32, std::vector<uint32>> maps{{0, {}}, {Deck, {}}};
     dynamic_cast<VMAP::VMapManager2*>(VMAP::VMapFactory::createOrGetVMapManager())->InitializeThreadUnsafe(maps);
     MMAP::MMapFactory::createOrGetMMapManager()->InitializeThreadUnsafe(maps);
@@ -73,7 +74,7 @@ void LoadSkyshredder(char const* migration, char const* dispatchMigration, char 
     sObjectMgr->LoadNPCSpellClickSpells();
     sConditionMgr->LoadConditions();
     sTransportMgr->LoadTransportTemplates();
-    if (dispatchMigration || shoreMigration)
+    if (dispatchMigration || aimingMigration || shoreMigration)
     {
         sScriptDataStore->LoadSpellScriptNames();
         sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
@@ -81,6 +82,8 @@ void LoadSkyshredder(char const* migration, char const* dispatchMigration, char 
             AddSC_skyshredder_dispatch();
         if (shoreMigration)
             AddSC_skyshredder_shore();
+        if (aimingMigration)
+            AddSC_twilight_aiming_high();
         sScriptMgr->SwapScriptContext(true);
         sScriptDataStore->ValidateSpellScripts();
     }
@@ -255,14 +258,84 @@ void AcknowledgeTeleport(LootPlayer& player)
     player.GetSession()->HandleMoveTeleportAck(ack);
 }
 
+void UseExplosives(LootPlayer& player)
+{
+    auto* item = player.GetItemByEntry(64660);
+    Require(item, "The original Fargo explosives must be carried");
+    WorldPackets::Spells::ItemUse use{WorldPacket(CMSG_USE_ITEM)};
+    use.itemGUID = item->GetGUID();
+    use.bagIndex = item->GetBagSlot();
+    use.slot = item->GetSlot();
+    use.Cast.SpellID = 91787;
+    player.GetSession()->HandleUseItemOpcode(use);
+    Advance(player, 2000);
+}
+
+void CheckAimingHigh(Map& map, Transport& ship)
+{
+    auto& fargo = *Spawn(map, 49020, 153389);
+    LootPlayer player(KeepSession(map, "Flintlocke cannon rider"), map, 361478, fargo.GetPosition());
+    PrepareVisitor(player, RACE_HUMAN);
+    player.SetLevel(85);
+    player.GetSession()->SetServerControlledPlayer();
+    player.SetRewardedQuest(28597);
+    VisitMulgore(player, fargo);
+    Accept(player, fargo, 28598);
+    Require(player.IsActiveQuest(28598) && !player.GetQuestObjectiveData(28598, 49180), "Fargo must offer the quest without advance credit");
+
+    for (uint32 elapsed = 0; elapsed < ship.GetTransportPeriod() + 15000 && !player.GetQuestObjectiveData(28598, 49180); elapsed += 100)
+    {
+        map.UpdateTransport(100);
+        map.Update(100);
+        if (player.IsBeingTeleportedNear())
+            AcknowledgeTeleport(player);
+    }
+    Require(player.GetTransport() == &ship && player.GetQuestObjectiveData(28598, 49180) == 1 &&
+        !player.GetQuestObjectiveData(28598, 49212), "The original cannon sequence must land on the moving deck before awarding launch credit");
+    std::cout << "PASS Fargo's launch and actual Skyshredder deck acknowledgment" << std::endl;
+
+    GameObject* focus = nullptr;
+    for (auto* object : ship._staticPassengers)
+        if (auto* go = object->ToGameObject(); go && go->GetEntry() == 207296)
+            focus = go;
+    Require(focus && focus->GetDBTableGUIDLow() == 540903, "The lower deck must contain the real bomb focus");
+    MoveOnSkyshredder(player, ship, focus->GetTransOffset());
+    map.Update(100);
+    UseExplosives(player);
+    auto const* summons = player.GetSummonList(49212);
+    Require(summons->size() == 1 && !player.GetQuestObjectiveData(28598, 49212), "The original item must plant one charge before detonation");
+    auto* charge = map.GetCreature(summons->front());
+    Require(charge && charge->GetTransport() == &ship && charge->HasQuestObjectScope(),
+        "The charge must be personal and attached to the same moving deck");
+    Position escape = focus->GetPosition();
+    escape.m_positionY -= 13.0f;
+    escape.m_positionZ -= 20.0f;
+    ship.RemovePassenger(&player);
+    Move(player, escape);
+    Require(!player.GetTransport(), "The test quester must leave the deck before the explosion");
+    for (uint32 elapsed = 0; elapsed < 21000 && !player.GetQuestObjectiveData(28598, 49212); elapsed += 100)
+    {
+        map.Update(100);
+        map.DelayedUpdate(100);
+        map.UpdateTransport(100);
+    }
+    Require(player.GetQuestStatus(28598) == QUEST_STATUS_COMPLETE, "A planted charge must detonate and grant credit after leaving the deck");
+    VisitMulgore(player, fargo);
+    Reward(player, fargo, 28598);
+    Require(player.GetQuestRewardStatus(28598) && player.CanTakeQuest(sQuestDataStore->GetQuestTemplate(28599), false),
+        "Fargo must reward the real launch and detonation and unlock the next assignment");
+    std::cout << "PASS personal charge, armed delay, detonation after leaving and Fargo's reward" << std::endl;
+}
+
 void CheckSkyshredder()
 {
     char const* migration = std::getenv("LEGION_TWILIGHT_COLLECTION_MIGRATION");
     char const* dispatchMigration = std::getenv("LEGION_TWILIGHT_DISPATCH_MIGRATION");
     char const* ammunitionMigration = std::getenv("LEGION_TWILIGHT_TURRET_MIGRATION");
     char const* shoreMigration = std::getenv("LEGION_TWILIGHT_SHORE_MIGRATION");
+    char const* aimingMigration = std::getenv("LEGION_TWILIGHT_AIMING_MIGRATION");
     char const* assaultMigration = std::getenv("LEGION_TWILIGHT_ASSAULT_MIGRATION");
-    LoadSkyshredder(migration, dispatchMigration, ammunitionMigration, shoreMigration, assaultMigration);
+    LoadSkyshredder(migration, dispatchMigration, ammunitionMigration, shoreMigration, aimingMigration, assaultMigration);
     auto const route = sTransportMgr->GetTransportTemplate(Skyshredder);
     Require(route && !route->inInstance && ShipPath < sTaxiPathNodesByPath.size() && sTaxiPathNodesByPath[ShipPath].size() == 12,
         "The moving Skyshredder must retain its authored 12-node world path");
@@ -287,8 +360,8 @@ void CheckSkyshredder()
     if (ship->_staticPassengers.empty())
         ship->LoadStaticPassengers();
     map.Update(0);
-    Require(ship->_staticPassengers.size() == 32,
-        "All original deck actors must be on the transport");
+    Require(ship->_staticPassengers.size() == (aimingMigration ? 33u : 32u),
+        "All original deck actors and any restored lower-deck focus must be on the transport");
     Creature* turret = nullptr;
     Creature* patch = nullptr;
     for (auto* object : ship->_staticPassengers)
@@ -419,6 +492,8 @@ void CheckSkyshredder()
         ship->RemovePassenger(&horde);
         ship->RemovePassenger(&alliance);
     }
+    if (aimingMigration)
+        CheckAimingHigh(map, *ship);
     ship->CleanupsBeforeDelete();
     map.RemoveAllObjectsInRemoveList();
     map.RemoveFromMap(ship, true);

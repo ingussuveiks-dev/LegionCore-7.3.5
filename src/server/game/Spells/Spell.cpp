@@ -58,6 +58,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
+#include "Transport.h"
 #include "TransportGroundPath.h"
 #include "Pet.h"
 #include "Player.h"
@@ -9896,10 +9897,24 @@ SpellCastResult Spell::CheckItems()
                 (m_spellInfo->Id != BlackrockWeaponBreak::Spell ||
                     (object->isSpawned() && BlackrockWeaponBreak::IsAnvil(*object) && m_caster->IsWithinLOSInMap(object)));
         };
-        Trinity::GameObjectSearcher<decltype(matchesFocus)> checker(m_caster, ok, matchesFocus);
+        // The Skyshredder's focus is a passenger of the moving deck. Its
+        // spatial grid can still reflect the prior transport update.
+        if (m_spellInfo->Id == 91787)
+            if (auto* ship = m_caster->GetTransport(); ship && ship->GetEntry() == 207227)
+                for (auto* passenger : ship->_staticPassengers)
+                    if (auto* focus = passenger->ToGameObject(); focus && focus->GetEntry() == 207296 &&
+                        focus->IsInWorld() && focus->isSpawned() && focus->GetTransport() == ship && matchesFocus(focus))
+                    {
+                        ok = focus;
+                        break;
+                    }
 
-        Map& map = *m_caster->GetMap();
-        cell.Visit(p, Trinity::makeGridVisitor(checker), map, *m_caster, m_caster->GetVisibilityRange());
+        if (!ok)
+        {
+            Trinity::GameObjectSearcher<decltype(matchesFocus)> checker(m_caster, ok, matchesFocus);
+            Map& map = *m_caster->GetMap();
+            cell.Visit(p, Trinity::makeGridVisitor(checker), map, *m_caster, m_caster->GetVisibilityRange());
+        }
 
         if (!ok)
         {
