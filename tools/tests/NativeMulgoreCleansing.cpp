@@ -232,6 +232,43 @@ void LootMaterial(LootPlayer& player, Map& map, Material const& material, uint32
     Require(player.GetItemCount(material.Item) == count, "The current quest must receive the actual material from native corpse loot");
 }
 
+uint32 LootMaterialSurplus(LootPlayer& player, Map& map, Material const& material, uint32 quest, Unit& finisher, uint32 maximumBundle)
+{
+    auto const* placement = sObjectMgr->GetCreatureData(material.Spawn);
+    Require(placement && placement->id == material.CreatureEntry, "The original bundled loot placement is missing");
+    map.LoadGrid(placement->posX, placement->posY);
+    auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), material.CreatureEntry, material.Spawn));
+    Require(creature, "The original bundled loot source must load");
+    VisitMulgore(player, *creature);
+    if (&finisher != &player)
+    {
+        finisher.SetPhaseMask(player.GetPhaseMask(), false);
+        finisher.NearTeleportTo(player.GetPosition());
+    }
+
+    for (uint32 attempt = 0; attempt < 160 && player.GetItemCount(material.Item) <= material.Count; ++attempt)
+    {
+        if (player.GetItemCount(material.Item) == material.Count)
+        {
+            // Discard one collected item so the next native bundle can overshoot.
+            player.DestroyItemCount(material.Item, 1, true);
+            Require(player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE, "Discarding a required item must reopen collection");
+        }
+        if (!creature->IsAlive())
+        {
+            creature->Respawn(true, 0);
+            creature->Respawn();
+            creature->Update(2000);
+        }
+        KillQuestLootSource(player, *creature, finisher);
+        TakeQuestCorpseLoot(player, *creature, material.Item);
+    }
+
+    uint32 const found = player.GetItemCount(material.Item);
+    Require(found > material.Count && found < material.Count + maximumBundle, "Native bundle loot must produce an actual surplus");
+    return found;
+}
+
 void GatherAndReward(LootPlayer& player, Map& map, Creature& giver, uint32 quest, std::span<Material const> materials, bool fixed)
 {
     VisitMulgore(player, giver);

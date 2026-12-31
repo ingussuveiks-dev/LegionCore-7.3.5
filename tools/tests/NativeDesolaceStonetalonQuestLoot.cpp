@@ -66,42 +66,6 @@ void LoadDesolaceStonetalonCollections(char const* migration)
     LoadMulgoreActors();
 }
 
-uint32 GatherExtraPlumage(LootPlayer& player, Map& map, Unit& finisher)
-{
-    auto const& source = Plumage.Loot;
-    auto const* placement = sObjectMgr->GetCreatureData(source.Spawn);
-    Require(placement && placement->id == source.CreatureEntry, "The original Dread Swoop placement is missing");
-    map.LoadGrid(placement->posX, placement->posY);
-    auto* creature = map.GetCreature(ObjectGuid::Create<HighGuid::Creature>(map.GetId(), source.CreatureEntry, source.Spawn));
-    Require(creature, "The original Dread Swoop must load");
-    VisitMulgore(player, *creature);
-    if (&finisher != &player)
-    {
-        finisher.SetPhaseMask(player.GetPhaseMask(), false);
-        finisher.NearTeleportTo(player.GetPosition());
-    }
-    for (uint32 attempt = 0; attempt < 160 && player.GetItemCount(source.Item) <= source.Count; ++attempt)
-    {
-        if (player.GetItemCount(source.Item) == source.Count)
-        {
-            // A player can discard one feather and then pick up another native bundle.
-            player.DestroyItemCount(source.Item, 1, true);
-            Require(player.GetQuestStatus(Plumage.Quest) == QUEST_STATUS_INCOMPLETE, "Discarding required feathers must reopen the collection");
-        }
-        if (!creature->IsAlive())
-        {
-            creature->Respawn(true, 0);
-            creature->Respawn();
-            creature->Update(2000);
-        }
-        KillQuestLootSource(player, *creature, finisher);
-        TakeQuestCorpseLoot(player, *creature, source.Item);
-    }
-    uint32 const found = player.GetItemCount(source.Item);
-    Require(found > source.Count && found <= source.Count + 5, "Native bundle loot must produce an actual feather surplus");
-    return found;
-}
-
 void CheckCollection(LootPlayer& player, Map& map, QuestCollection const& route, bool fixed, Unit& finisher)
 {
     std::cout << "SITE Desolace/Stonetalon quest " << route.Quest << " race " << unsigned(player.getRace()) << std::endl;
@@ -129,7 +93,7 @@ void CheckCollection(LootPlayer& player, Map& map, QuestCollection const& route,
     auto gather = [&](Material const& source, uint32 count)
     {
         if (plumage)
-            return GatherExtraPlumage(player, map, finisher);
+            return LootMaterialSurplus(player, map, source, route.Quest, finisher, 6);
         LootMaterial(player, map, source, count, &finisher == &player ? nullptr : &finisher, 160);
         return count;
     };
