@@ -1,0 +1,7 @@
+# Wyneth's caster template on respawn
+
+The Northern Barrens retry test killed Wyneth 34846 from the original placement 260742, looted Verog's head, abandoned 851 and repeated the route. Wyneth's original SmartAI row 34846/0/2 runs action 58 on respawn. The SmartAI instance retains its installed caster template across respawns, so the second installation logged an error. The original-data counterfactual completed all ten quest routes and produced exactly one matching server diagnostic and one corresponding private database log entry.
+
+`2026_12_31_25_wyneth_respawn_template.sql` leaves the caster settings on the original respawn action. The one-shot and no-reset flags keep the installation receipt for the lifetime of that SmartAI instance. The flags apply only to the installation row. Wyneth's original death action continues summoning Verog at the authored position, and the original combat spell row still runs independently.
+
+The repaired native probe applied this migration twice, killed and respawned Wyneth, and checked that a real death summoned the actual Verog on each attempt. Both owner pet and player final blows produced corpse loot and the original receiver accepted the head. The repaired run logged no duplicate installation, new database error or crash. Actual spell presentation and combat cadence remain client checks. [Northern Barrens verification and diagnostic archive](northern-barrens-quest-item-abandonment-2026-12-31.md)
