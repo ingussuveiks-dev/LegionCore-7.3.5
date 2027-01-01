@@ -76,6 +76,24 @@ void RegisterEarlyOutlandItemScripts()
     sScriptDataStore->ValidateSpellScripts();
 }
 
+void LoadTavernCrawlConditionEvent()
+{
+    auto tavernCrawl = WorldDatabase.Query("SELECT UNIX_TIMESTAMP(start_time),UNIX_TIMESTAMP(end_time),occurence,length,holiday,description,world_event "
+        "FROM game_event WHERE eventEntry=86");
+    Require(bool(tavernCrawl), "The Zangarmarsh phase conditions require the real Tavern Crawl event");
+    auto& events = const_cast<GameEventMgr::GameEventDataMap&>(sGameEventMgr->GetEventMap());
+    events.resize(87);
+    auto& event = events[86];
+    Field* fields = tavernCrawl->Fetch();
+    event.start = time_t(fields[0].GetUInt64());
+    event.end = time_t(fields[1].GetUInt64());
+    event.occurence = fields[2].GetUInt32();
+    event.length = fields[3].GetUInt32();
+    event.holiday_id = HolidayIds(fields[4].GetUInt32());
+    event.description = fields[5].GetString();
+    event.state = GameEventState(fields[6].GetUInt8());
+}
+
 void LoadEarlyOutland(bool fixed)
 {
     std::string const quests = "(9349,9356,9361,9701,9702,9708,9709,9769,9781,9790,10016,10018,10022,10023,10482,10483,10484,10485,10791,10903,"
@@ -117,20 +135,7 @@ void LoadEarlyOutland(bool fixed)
     LootIdSet used;
     Require(LootTemplates_Gameobject.LoadAndCollectLootIds(used) > 0, "The original object loot must load");
 
-    auto tavernCrawl = WorldDatabase.Query("SELECT UNIX_TIMESTAMP(start_time),UNIX_TIMESTAMP(end_time),occurence,length,holiday,description,world_event "
-        "FROM game_event WHERE eventEntry=86");
-    Require(bool(tavernCrawl), "The Zangarmarsh phase conditions require the real Tavern Crawl event");
-    auto& events = const_cast<GameEventMgr::GameEventDataMap&>(sGameEventMgr->GetEventMap());
-    events.resize(87);
-    auto& event = events[86];
-    Field* fields = tavernCrawl->Fetch();
-    event.start = time_t(fields[0].GetUInt64());
-    event.end = time_t(fields[1].GetUInt64());
-    event.occurence = fields[2].GetUInt32();
-    event.length = fields[3].GetUInt32();
-    event.holiday_id = HolidayIds(fields[4].GetUInt32());
-    event.description = fields[5].GetString();
-    event.state = GameEventState(fields[6].GetUInt8());
+    LoadTavernCrawlConditionEvent();
     sConditionMgr->LoadConditions();
     RegisterEarlyOutlandItemScripts();
 }
