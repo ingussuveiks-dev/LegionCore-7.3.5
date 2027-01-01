@@ -35,18 +35,54 @@ constexpr Collection HordeIronjaw{10023, HordeWorgGiver, {18670, 20711, 25837, 1
 constexpr Collection Talismans{10484, Ironridge, {16871, 12084, 30157, 12}};
 constexpr Collection Warlord{10485, Ironridge, {16964, 13057, 30158, 1}};
 
+void ShadowEarlyOutlandTable(std::string const& table, std::string const& filter)
+{
+    WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " SELECT * FROM legion_world." + table + " WHERE " + filter).c_str());
+    auto result = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
+    Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The test requires private world table shadows");
+}
+
+void ApplyEarlyOutlandMigration(char const* path)
+{
+    Require(path && *path, "A quest migration path is missing");
+    std::ifstream input(path);
+    Require(bool(input), "A quest migration is missing");
+    for (std::string statement; std::getline(input, statement, ';');)
+        if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
+            WorldDatabase.DirectExecute(statement.c_str());
+}
+
+void ApplyReleasedOutlandUpdate(char const* name)
+{
+    char const* updatesDirectory = std::getenv("LEGION_RELEASED_WORLD_UPDATES");
+    Require(updatesDirectory, "The previously deployed world updates are required in both modes");
+    ApplyEarlyOutlandMigration((std::string(updatesDirectory) + '/' + name).c_str());
+}
+
+void LoadEarlyOutlandItemBindings()
+{
+    // The isolated snapshot predates these released bindings in the shared item script registry.
+    for (auto const* name : {"2026_12_12_20_gordal_smoke_grenade_artillery.sql", "2026_12_28_02_draenor_damage_ring_spells.sql",
+        "2026_12_28_03_draenor_etheralus.sql", "2026_12_28_04_draenor_sanctus.sql"})
+        ApplyReleasedOutlandUpdate(name);
+}
+
+void RegisterEarlyOutlandItemScripts()
+{
+    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
+    AddSC_item_spell_scripts();
+    sScriptMgr->SwapScriptContext(true);
+    sScriptDataStore->LoadSpellScriptNames();
+    sScriptDataStore->ValidateSpellScripts();
+}
+
 void LoadEarlyOutland(bool fixed)
 {
     std::string const quests = "(9349,9356,9361,9701,9702,9708,9709,9769,9781,9790,10016,10018,10022,10023,10482,10483,10484,10485,10791,10903,"
         "38807,40579,40705,41105,42120,45415,45843,46089,48066,48067,48079,49756,50242)";
     std::string const corpses = "(1554,16863,16871,16879,16880,16933,16964,16972,18117,18121,18132,18133,18213,18476,18477,18670)";
     std::string const objects = "(181385,182050,182256)";
-    auto shadow = [](std::string const& table, std::string const& filter)
-    {
-        WorldDatabase.DirectExecute(("CREATE TEMPORARY TABLE " + table + " SELECT * FROM legion_world." + table + " WHERE " + filter).c_str());
-        auto result = WorldDatabase.Query(("SHOW CREATE TABLE " + table).c_str());
-        Require(result && result->Fetch()[1].GetString().starts_with("CREATE TEMPORARY TABLE"), "The test requires private world table shadows");
-    };
+    auto const& shadow = ShadowEarlyOutlandTable;
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ WRITE");
     shadow("quest_template", "ID IN" + quests);
     shadow("quest_template_addon", "ID IN" + quests);
@@ -65,27 +101,14 @@ void LoadEarlyOutland(bool fixed)
         ") OR (SourceTypeOrReferenceId=4 AND SourceGroup IN(18236,182050,182256))");
     shadow("spell_script_names", "spell_id=29200");
 
-    auto apply = [](char const* path)
-    {
-        Require(path && *path, "A quest migration path is missing");
-        std::ifstream input(path);
-        Require(bool(input), "A quest migration is missing");
-        for (std::string statement; std::getline(input, statement, ';');)
-            if (statement.find_first_not_of(" \t\r\n") != std::string::npos)
-                WorldDatabase.DirectExecute(statement.c_str());
-    };
-    // The isolated snapshot predates these five released updates.
-    char const* updatesDirectory = std::getenv("LEGION_RELEASED_WORLD_UPDATES");
-    Require(updatesDirectory, "The previously deployed world updates are required in both modes");
-    for (auto const* name : {"2026_12_12_20_gordal_smoke_grenade_artillery.sql", "2026_12_28_02_draenor_damage_ring_spells.sql",
-        "2026_12_28_03_draenor_etheralus.sql", "2026_12_28_04_draenor_sanctus.sql", "2027_01_01_01_blades_edge_terokkar_quest_items.sql"})
-        apply((std::string(updatesDirectory) + '/' + name).c_str());
+    LoadEarlyOutlandItemBindings();
+    ApplyReleasedOutlandUpdate("2027_01_01_01_blades_edge_terokkar_quest_items.sql");
     if (fixed)
     {
         for (auto pass = 0; pass < 2; ++pass)
         {
-            apply(std::getenv("LEGION_OUTLAND_COLLECTION_MIGRATION"));
-            apply(std::getenv("LEGION_HELBOAR_MEAT_MIGRATION"));
+            ApplyEarlyOutlandMigration(std::getenv("LEGION_OUTLAND_COLLECTION_MIGRATION"));
+            ApplyEarlyOutlandMigration(std::getenv("LEGION_HELBOAR_MEAT_MIGRATION"));
         }
     }
     WorldDatabase.DirectExecute("SET SESSION TRANSACTION READ ONLY");
@@ -109,11 +132,7 @@ void LoadEarlyOutland(bool fixed)
     event.description = fields[5].GetString();
     event.state = GameEventState(fields[6].GetUInt8());
     sConditionMgr->LoadConditions();
-    sScriptMgr->SetScriptContext(sScriptMgr->GetNameOfStaticContext());
-    AddSC_item_spell_scripts();
-    sScriptMgr->SwapScriptContext(true);
-    sScriptDataStore->LoadSpellScriptNames();
-    sScriptDataStore->ValidateSpellScripts();
+    RegisterEarlyOutlandItemScripts();
 }
 
 Creature& FindOutlandActor(Map& map, Actor const& actor)
@@ -199,7 +218,7 @@ void LootPlacedObjects(LootPlayer& player, Map& map, uint32 entry, uint32 item, 
     Require(false, "The original placed objects must award the required item count");
 }
 
-void CheckCollection(LootPlayer& player, Map& map, LootPet* pet, Collection const& route, bool fixed, uint32 object = 0)
+void CheckCollection(LootPlayer& player, Map& map, LootPet* pet, Collection const& route, bool fixed, uint32 object = 0, Material const* retryLoot = nullptr)
 {
     std::cout << "SITE Outland collection " << route.Quest << std::endl;
     auto& giver = FindOutlandActor(map, route.Giver);
@@ -220,7 +239,7 @@ void CheckCollection(LootPlayer& player, Map& map, LootPet* pet, Collection cons
     if (object)
         LootPlacedObjects(player, map, object, route.Loot.Item, route.Loot.Count);
     else
-        LootCorpse(player, map, route.Loot, route.Loot.Count, pet);
+        LootCorpse(player, map, retryLoot ? *retryLoot : route.Loot, route.Loot.Count, pet);
     Require(!player.HasQuestForItem(route.Loot.Item), "A complete quest must stop admitting more quest loot");
     FinishAt(player, giver, route.Quest);
     Require(!player.GetItemCount(route.Loot.Item), "The original turn-in must consume the material");
@@ -409,4 +428,6 @@ void CheckEarlyOutland()
 }
 }
 
+#ifndef EARLY_OUTLAND_NATIVE_SUPPORT_ONLY
 int main(int argc, char** argv) { return RunBarrensNativeProbe(argc, argv, CheckEarlyOutland, false); }
+#endif
