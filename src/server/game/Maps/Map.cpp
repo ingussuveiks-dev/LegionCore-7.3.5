@@ -44,6 +44,7 @@
 #include "KrolmirStory.h"
 #include "KezanInsurance.h"
 #include "KezanFootbomb.h"
+#include "VoldruneFlamebringer.h"
 #include "KezanBankHeist.h"
 #include "BronzebeardFlight.h"
 #include "OldFriendsFlight.h"
@@ -4378,6 +4379,37 @@ void ZoneMap::RemovePlayerFromMap(Player* player, bool remove)
     Map::RemovePlayerFromMap(player, remove);
 }
 
+uint32 VoldruneFlamebringer::ActiveQuest(Player const& player)
+{
+    uint32 const quest = player.GetTeam() == ALLIANCE ? 12255 : 12259;
+    return player.GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE ? quest : 0;
+}
+
+bool VoldruneFlamebringer::CanUnchain(Player* player, Creature const* source)
+{
+    return player && source && player->IsAlive() && !player->GetVehicle() && source->IsAlive() &&
+        source->GetMapId() == MapId && source->GetEntry() == Source && source->GetDBTableGUIDLow() == SourceSpawn &&
+        ActiveQuest(*player) && player->GetNPCIfCanInteractWith(source->GetGUID(), UNIT_NPC_FLAG_GOSSIP) == source &&
+        player->IsWithinLOSInMap(source);
+}
+
+bool VoldruneFlamebringer::IsQuestRide(Unit const& ride)
+{
+    return ride.GetMapId() == MapId && ride.GetEntry() == Ride &&
+        ride.GetUInt32Value(UNIT_FIELD_CREATED_BY_SPELL) == Summon;
+}
+
+bool VoldruneFlamebringer::CanBoard(Player const* player, Creature const* ride)
+{
+    if (!player || !ride || !IsQuestRide(*ride) || !player->IsAlive() || player->GetVehicle() ||
+        !ride->IsAlive() || ride->IsDespawn() || !ride->IsInMap(player) || !ActiveQuest(*player))
+        return false;
+
+    auto scope = ride->GetQuestObjectScope().lock();
+    return scope && !scope->Cancelled && scope->Owner == player->GetGUID() &&
+        ride->IsWithinDistInMap(player, INTERACTION_DISTANCE) && ride->IsWithinLOSInMap(player);
+}
+
 bool ScorpidVenom::CanPlace(Player const* owner)
 {
     if (!owner || !owner->IsInWorld() || !owner->IsAlive() || owner->GetMapId() != 1 || owner->GetZoneId() != 14 ||
@@ -5871,6 +5903,29 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         if (Group const* group = owner->GetGroup())
             summon->AddPlayerInPersonnalVisibilityList(group->GetGUID());
     }
+    Player* flamebringerOwner = nullptr;
+    if (GetId() == VoldruneFlamebringer::MapId && entry == VoldruneFlamebringer::Ride && spellId == VoldruneFlamebringer::Summon)
+    {
+        flamebringerOwner = summoner ? summoner->ToPlayer() : nullptr;
+        if (!properties || properties->ID != VoldruneFlamebringer::SummonProperties ||
+            !VoldruneFlamebringer::CanUnchain(flamebringerOwner, GetCreature(targetGuid)))
+        {
+            delete summon;
+            return nullptr;
+        }
+
+        for (ObjectGuid const& guid : *flamebringerOwner->GetSummonList(entry))
+            if (Creature const* existing = GetCreature(guid); existing && VoldruneFlamebringer::IsQuestRide(*existing) &&
+                existing->IsAlive() && !existing->IsDespawn() && !existing->IsQuestObjectExpired())
+            {
+                delete summon;
+                return nullptr;
+            }
+
+        // The rider remains private while the Thane and the surrounding enemies remain shared.
+        flamebringerOwner->BindQuestObject(VoldruneFlamebringer::ActiveQuest(*flamebringerOwner), summon, false);
+    }
+
     if (borosOwner)
         borosOwner->BindQuestObject(outOfDarkness, summon, false); // The Niskaran Executioner is a shared actor.
     if (felsoulRider)
@@ -6382,10 +6437,10 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         summon->SetDisableGravity(true);
     }
     bool const added = AddToMap(summon->ToCreature());
-    if (!added && (illusionBearer || torrentRider || tanaanOwner || insuranceOwner || bankOwner))
+    if (!added && (illusionBearer || torrentRider || tanaanOwner || insuranceOwner || bankOwner || flamebringerOwner))
     {
         auto* owner = illusionBearer ? illusionBearer : (torrentRider ? torrentRider :
-            (tanaanOwner ? tanaanOwner : (insuranceOwner ? insuranceOwner : bankOwner)));
+            (tanaanOwner ? tanaanOwner : (insuranceOwner ? insuranceOwner : (bankOwner ? bankOwner : flamebringerOwner))));
         owner->GetSummonList(entry)->remove(summon->GetGUID());
         delete summon;
         return nullptr;

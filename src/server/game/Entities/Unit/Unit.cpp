@@ -51,6 +51,7 @@
 #include "KrolmirStory.h"
 #include "BronzebeardFlight.h"
 #include "RunawayShredder.h"
+#include "VoldruneFlamebringer.h"
 #include "DarkshoreWildlifeFlight.h"
 #include "BrazieBotany.h"
 #include "Formulas.h"
@@ -24917,6 +24918,13 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         }
     }
 
+    if (VoldruneFlamebringer::IsQuestRide(*base) &&
+        (!VoldruneFlamebringer::CanBoard(ToPlayer(), base->ToCreature()) ||
+            (seatId >= 0 && seatId != VoldruneFlamebringer::DriverSeat)))
+    {
+        base->RemoveAura(const_cast<AuraApplication*>(aurApp));
+        return;
+    }
     if (RunawayShredder::IsReprogrammed(*base) && !RunawayShredder::CanBoard(this, base->ToTempSummon(), seatId))
     {
         base->RemoveAura(const_cast<AuraApplication*>(aurApp));

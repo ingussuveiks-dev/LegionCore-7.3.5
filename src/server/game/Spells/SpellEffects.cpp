@@ -137,6 +137,7 @@
 #include "Vehicle.h"
 #include "GilneasBatFlight.h"
 #include "RunawayShredder.h"
+#include "VoldruneFlamebringer.h"
 #include "StonecragArchaeology.h"
 #include "SurrenderOrElse.h"
 #include "WaypointMovementGenerator.h"
@@ -4552,6 +4553,19 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             player->KilledMonsterCredit(PeachickRescue::Credit);
             ExecuteLogEffectSummonObject(effIndex, rescued);
         }
+        return;
+    }
+
+    if (m_spellInfo->Id == VoldruneFlamebringer::Summon && entry == VoldruneFlamebringer::Ride)
+    {
+        Player* player = m_originalCaster->ToPlayer();
+        if (!player || m_caster != player || player->GetMapId() != VoldruneFlamebringer::MapId || !destTarget)
+            return;
+
+        uint32 const lifetime = duration > 0 ? uint32(duration) : 180000;
+        if (TempSummon* ride = player->GetMap()->SummonCreature(entry, *destTarget, properties, lifetime, player,
+            m_originalTargetGUID, m_spellInfo->Id))
+            ExecuteLogEffectSummonObject(effIndex, ride);
         return;
     }
 

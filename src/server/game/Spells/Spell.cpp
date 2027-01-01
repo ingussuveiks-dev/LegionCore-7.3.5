@@ -36,6 +36,7 @@
 #include "KezanBankHeist.h"
 #include "KezanLifeSavings.h"
 #include "KezanFootbomb.h"
+#include "VoldruneFlamebringer.h"
 #include "HonoringSuccess.h"
 #include "HellfireSocrethar.h"
 #include "DynamicObject.h"
@@ -1137,6 +1138,22 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
             finish(false);
         }
+        return;
+    }
+
+    if (m_spellInfo->Id == VoldruneFlamebringer::Control && effIndex == EFFECT_0 &&
+        targetType.GetTarget() == TARGET_UNIT_NEARBY_ENTRY)
+    {
+        auto* ride = m_caster->GetMap()->GetCreature(m_originalTargetGUID);
+        if (!VoldruneFlamebringer::CanBoard(m_caster->ToPlayer(), ride))
+        {
+            SendCastResult(SPELL_FAILED_BAD_IMPLICIT_TARGETS);
+            finish(false);
+            return;
+        }
+
+        AddUnitTarget(ride, effMask, false, false);
+        m_targets.SetUnitTarget(ride);
         return;
     }
 

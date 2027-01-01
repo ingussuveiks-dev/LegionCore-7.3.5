@@ -19,6 +19,10 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
+#include "GossipDef.h"
+#include "Log.h"
+#include "TemporarySummon.h"
+#include "VoldruneFlamebringer.h"
 
 /*######
 ## Quest 12027: Mr. Floppy's Perilous Adventure
@@ -694,6 +698,101 @@ class npc_venture_co_straggler : public CreatureScript
         }
 };
 
+namespace
+{
+struct npc_voldrune_flamebringer : ScriptedAI
+{
+    explicit npc_voldrune_flamebringer(Creature* creature) : ScriptedAI(creature) { }
+
+    void sGossipSelect(Player* player, uint32 menu, uint32 option) override
+    {
+        using namespace VoldruneFlamebringer;
+        if (menu != Menu || option != 0 || !CanUnchain(player, me))
+            return;
+
+        auto& current = player->PlayerTalkClass->GetGossipMenu();
+        if (current.GetMenuId() != Menu || !current.GetItem(option))
+            return;
+
+        current.ClearMenu();
+        player->PlayerTalkClass->SendCloseGossip();
+        me->CastSpell(player, Unchain, true);
+    }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        if (!VoldruneFlamebringer::IsQuestRide(*me))
+            return;
+
+        _rider = summoner->GetGUID();
+        me->SetReactState(REACT_PASSIVE);
+        _boardDelay = 1;
+    }
+
+    void OnCharmed(bool apply) override
+    {
+        // The driver charm precedes PassengerBoarded. Keep this ride's AI
+        // alive for the actual seat acknowledgement and dismount.
+        if (!VoldruneFlamebringer::IsQuestRide(*me))
+            ScriptedAI::OnCharmed(apply);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        using namespace VoldruneFlamebringer;
+        if (!_boardDelay)
+            return;
+        if (_boardDelay > diff)
+        {
+            _boardDelay -= diff;
+            return;
+        }
+
+        Player* player = ObjectAccessor::GetPlayer(*me, _rider);
+        if (!_attempts || !CanBoard(player, me))
+        {
+            _boardDelay = 0;
+            me->DespawnOrUnsummon();
+            return;
+        }
+
+        --_attempts;
+        _boardDelay = 750;
+        me->CastSpell(player, RideCue, true);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 seat, bool apply) override
+    {
+        using namespace VoldruneFlamebringer;
+        if (passenger->GetGUID() != _rider || seat != DriverSeat)
+            return;
+
+        _boardDelay = 0;
+        if (!apply)
+        {
+            me->DespawnOrUnsummon(1);
+            return;
+        }
+
+        SpellCastResult const cast = me->CastSpell(me, Flight, true);
+        if (cast != SPELL_CAST_OK)
+            TC_LOG_ERROR("scripts", "Voldrune Flamebringer %u could not apply flight spell %u after boarding (cast result %u)",
+                me->GetGUIDLow(), Flight, uint32(cast));
+    }
+
+    void JustDied(Unit*) override
+    {
+        if (_rider)
+            me->DespawnOrUnsummon(1);
+    }
+
+private:
+    ObjectGuid _rider;
+    uint32 _boardDelay = 0;
+    uint8 _attempts = 3;
+};
+}
+
 void AddSC_grizzly_hills()
 {
     new npc_emily();
@@ -704,4 +803,5 @@ void AddSC_grizzly_hills()
     new npc_wounded_skirmisher();
     new npc_lightning_sentry();
     new npc_venture_co_straggler();
+    RegisterCreatureAI(npc_voldrune_flamebringer);
 }
