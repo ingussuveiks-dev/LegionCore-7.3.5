@@ -180,7 +180,7 @@ void LootCorpse(LootPlayer& player, Map& map, Material const& material, uint32 c
     LootMaterial(player, map, material, count, pet, 250);
 }
 
-void LootPlacedObjects(LootPlayer& player, Map& map, uint32 entry, uint32 item, uint32 count)
+void LootPlacedObjects(LootPlayer& player, Map& map, uint32 entry, uint32 item, uint32 count, uint32 openingSpell = Opening)
 {
     auto rows = WorldDatabase.Query(("SELECT guid FROM gameobject WHERE id=" + std::to_string(entry) + " ORDER BY guid").c_str());
     Require(bool(rows), "The original quest object placements must be loaded");
@@ -199,7 +199,7 @@ void LootPlacedObjects(LootPlayer& player, Map& map, uint32 entry, uint32 item, 
             object->Update(250);
         if (object->getLootState() != GO_READY)
             continue;
-        Require(player.CastSpell(object, Opening, false) == SPELL_CAST_OK, "The client opening spell must accept the live object lock");
+        Require(player.CastSpell(object, openingSpell, false) == SPELL_CAST_OK, "The client opening spell must accept the live object lock");
         Advance(player, 6000);
         Require(player.GetLootGUID() == object->GetGUID(), "The native opening spell must publish the original loot window");
         auto* loot = object->IsPersonal() ? player.GetPersonalLoot(object->GetGUID()) : &object->loot;
