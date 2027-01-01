@@ -1,0 +1,7 @@
+# The Annals of Kirin'Var (10312)
+
+The local TrinityCore TDB 735.00 world archive records a guaranteed quest-only copy of item 29331 from Battle-Mage Dathric (19543). Live data for the same source, item, and one-item count used 64.829%. Migration 08 restores 100% on that exact row. Quest admission, the two other live rare-drop rows, the original one-item count, and the reward link retain their existing data.
+
+The native test completed twenty actual Severed Spirit kills and turned in Malevolent Remnants before accepting The Annals of Kirin'Var at Dieworth. It made 32 eligible kills of Dathric at his original placement, exercising the normal loot and item packets. It discarded each collected book during the sampling phase to reopen the still-active objective. It then tested an ordinary collection, abandonment and retry, turn-in, and acceptance of Searching for Evidence (10316). The test used the character's pet for the kills. Client traversal and group-loot behavior remain open.
+
+The final original-data counterfactual recorded nine missing books in 32 eligible kills. The repaired test recorded a book in all 32 eligible kills. The deployed world updater recorded `2027_01_01_08_kirin_var_annals_drop.sql` as `RELEASED` with SHA-1 `D2458954836818509543FC14045113F8302E8724`. Live readback confirmed 100% on Dathric's row and the original values on the other two rows. The canonical startup, diagnostic archive, and cleanup are shared with the ten-quest batch. [Batch audit](netherstorm-blades-edge-quest-item-abandonment-2027-01-01.md)
