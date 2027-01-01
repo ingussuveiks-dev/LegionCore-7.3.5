@@ -1,0 +1,9 @@
+# Alliance Voldrune prerequisites
+
+Woodsman Drake's quests 12222 and 12223 had negative links to their own IDs. The native loader treated each self-link as an active prerequisite, blocking a fresh acceptance. Alliance 12255 had no corresponding prerequisites. The original-data counterfactual used the native quest accept packets to reproduce both refusals and the premature acceptance of The Thane of Voldrune.
+
+The local 7.3.5 TDB preserved the self-links. Drake's three quest descriptions identify the two preparations, and the original Horde data expresses that sequence through two positive links into 12259 and their negative exclusive group. Migration 10 replaces the two Alliance self-links with positive links into 12255. The existing faction masks separate the two factions within the group. The repaired probe made twelve genuine Dragonflayer Huscarl kills per faction. It rewarded the two preparations in opposite orders and verified the thane offer remained locked after just one reward and accepted after both.
+
+The next step in the story remains open. Live Flamebringer 27292 at spawn 55133 retains gossip menu 9512 and both quest conditions. Its template and placement have gossip flag zero and the live data has no corresponding SmartAI boarding rows. The local 7.3.5 TDB has the cue, boarding, flight, removal, and cleanup actions. This pass verified the offer through native acceptance. Mount use, Thane combat, and the client sequence still need separate verification and repair.
+
+The live readback confirmed both Alliance predecessor links into 12255 and both existing Horde links into 12259. The updater recorded migration 10 as `RELEASED` with SHA-1 `2AA86D9E375D813785CD36958B021AD85BD9E6E4`. The startup, diagnostic archive, and cleanup are shared with the ten-quest batch. [Batch audit](grizzly-hills-quest-item-abandonment-2027-01-01.md)
