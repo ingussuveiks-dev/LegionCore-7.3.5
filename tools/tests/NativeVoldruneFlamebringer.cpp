@@ -147,11 +147,39 @@ void LeaveRide(LootPlayer& player, Creature& ride, Map& map)
         "Dismount left the private vehicle or retained the vehicle mover");
 }
 
-void MoveRide(LootPlayer& rider, Creature& ride, Position const& position)
+void FlyRideTo(LootPlayer& rider, Creature& ride, Position const& destination, uint32 direction)
 {
     auto& map = *rider.GetMap();
-    map.CreatureRelocation(&ride, position.GetPositionX(), position.GetPositionY(), position.GetPositionZ(), position.GetOrientation());
-    map.MoveAllCreaturesInMoveList();
+    Position const origin = ride.GetPosition();
+    constexpr uint32 interval = 250;
+    float const distancePerStep = ride.GetSpeed(MOVE_FLIGHT) * (interval / 1000.f);
+    Require(distancePerStep > 0.f && ride.HasUnitMovementFlag(MOVEMENTFLAG_CAN_FLY), "The active vehicle must have native flight movement");
+    uint32 const steps = std::max(1u, uint32(std::ceil(origin.GetExactDist(&destination) / distancePerStep)));
+    MovementInfo movement = ride.m_movementInfo;
+    movement.Guid = ride.GetGUID();
+    movement.MoveFlags[0] = MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING | direction;
+    for (uint32 step = 1; step <= steps; ++step)
+    {
+        float const fraction = float(step) / steps;
+        Position const expected(
+            origin.GetPositionX() + (destination.GetPositionX() - origin.GetPositionX()) * fraction,
+            origin.GetPositionY() + (destination.GetPositionY() - origin.GetPositionY()) * fraction,
+            origin.GetPositionZ() + (destination.GetPositionZ() - origin.GetPositionZ()) * fraction,
+            destination.GetOrientation());
+        movement.Pos = expected;
+        movement.ClientMoveTime += interval;
+        map.LoadGrid(movement.Pos.GetPositionX(), movement.Pos.GetPositionY());
+        rider.GetSession()->HandleMovementOpcode(CMSG_MOVE_HEARTBEAT, movement);
+        map.MoveAllCreaturesInMoveList();
+        rider.Unit::Update(interval);
+        ride.Update(interval);
+        Require(ride.GetExactDist(&expected) < 0.1f && rider.GetVehicleCreatureBase() == &ride &&
+            rider.GetUnitBeingMoved() == &ride && rider.GetExactDist(&ride) < 6.0f,
+            "The driver's normal movement packet must advance both vehicle and passenger");
+    }
+
+    movement.MoveFlags[0] = MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING;
+    rider.GetSession()->HandleMovementOpcode(CMSG_MOVE_STOP, movement);
 }
 
 void TickFight(LootPlayer& rider, Creature& ride, Creature& thane, uint32 duration)
@@ -304,7 +332,14 @@ void CheckVoldruneFight()
         approach.m_positionX -= 10.0f;
         approach.m_positionZ += 3.0f;
         approach.SetOrientation(approach.GetAngle(&thane));
-        MoveRide(rider, *ride, approach);
+        Position climb = ride->GetPosition();
+        climb.m_positionZ = approach.GetPositionZ() + 25.0f;
+        Position aboveApproach = approach;
+        aboveApproach.m_positionZ = climb.GetPositionZ();
+        climb.SetOrientation(climb.GetAngle(&aboveApproach));
+        FlyRideTo(rider, *ride, climb, MOVEMENTFLAG_ASCENDING);
+        FlyRideTo(rider, *ride, aboveApproach, MOVEMENTFLAG_FORWARD);
+        FlyRideTo(rider, *ride, approach, MOVEMENTFLAG_DESCENDING);
         Require(ride->IsWithinLOSInMap(&thane) && ride->IsValidAttackTarget(&thane), "Flamebringer must be able to attack the Thane's tower");
         uint64 const normalHealth = thane.GetMaxHealth();
         std::cout << "SITE Torvald quest=" << quest << " health=" << normalHealth << " ride health=" << ride->GetHealth()
@@ -362,6 +397,15 @@ void CheckVoldruneFight()
         std::cout << "SITE death HP=" << thane.GetHealth() << " credit=" << rider.GetQuestObjectiveData(quest, Thane) << '\n';
         Require(!thane.IsAlive() && rider.GetQuestObjectiveData(quest, Thane) == 1 &&
             rider.GetQuestStatus(quest) == QUEST_STATUS_COMPLETE, "A real vehicle killing blow must complete the original objective once");
+
+        Position returnCruise = approach;
+        returnCruise.m_positionZ = std::max(aboveApproach.GetPositionZ(), giver.GetPositionZ() + 35.0f);
+        Position aboveGiver = giver.GetPosition();
+        aboveGiver.m_positionZ = returnCruise.GetPositionZ();
+        returnCruise.SetOrientation(returnCruise.GetAngle(&aboveGiver));
+        aboveGiver.SetOrientation(returnCruise.GetOrientation());
+        FlyRideTo(rider, *ride, returnCruise, MOVEMENTFLAG_ASCENDING);
+        FlyRideTo(rider, *ride, aboveGiver, MOVEMENTFLAG_FORWARD);
         LeaveRide(rider, *ride, map);
         auto& wrongGiver = FindOutlandActor(map, quest == AllianceQuest ? HordeGiver : AllianceGiver);
         VisitMulgore(rider, wrongGiver);
@@ -371,7 +415,7 @@ void CheckVoldruneFight()
         uint64 const rewardedMoney = rider.GetMoney();
         Reward(rider, giver, quest);
         Require(rider.GetMoney() == rewardedMoney, "Repeated reward packets must not pay out again");
-        std::cout << "PASS quest " << quest << " Flamebringer actions, real Thane death and faction turn-in\n";
+        std::cout << "PASS quest " << quest << " Flamebringer flight, actions, real Thane death and faction turn-in\n";
     };
     run(RACE_HUMAN, AllianceGiver, AllianceQuest);
     run(RACE_ORC, HordeGiver, HordeQuest);
